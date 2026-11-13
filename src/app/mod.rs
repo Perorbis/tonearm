@@ -3,6 +3,7 @@
 
 pub mod library;
 pub mod playback;
+pub mod stats;
 #[cfg(test)]
 mod tests;
 
@@ -99,6 +100,7 @@ pub enum Route {
     Genre(String),
     Search,
     Settings,
+    Stats,
 }
 
 impl Route {
@@ -273,6 +275,12 @@ pub struct App {
     pub quiet: bool,
     /// The synced lyric line being sung, when lyrics show.
     pub lyric_line: Option<usize>,
+    /// What this run played.
+    pub session: stats::Session,
+    /// The library in numbers, for the Statistics page.
+    pub stats: Load<stats::LibraryStats>,
+    /// A count is running (a refresh keeps the last one showing meanwhile).
+    pub stats_busy: bool,
 }
 
 impl App {
@@ -369,7 +377,12 @@ impl App {
             clock: 0.0,
             quiet: false,
             lyric_line: None,
+            session: stats::Session::default(),
+            stats: Load::Idle,
+            stats_busy: false,
         };
+        app.art.set_budget_mb(app.settings.art_memory_mb);
+        app.engine.set_memory(app.settings.stream_memory);
         app.apply_gain();
         app
     }

@@ -1,7 +1,7 @@
 //! Reaching the server and loading (and changing) the library.
 
 use super::{App, ArtistPage, Load, Route, Screen};
-use crate::config;
+use crate::config::{self, ListSort, SongSort};
 use crate::subsonic::{AlbumListKind, Client, Credentials, Song, StarKind};
 
 const ALBUM_PAGE: u32 = 120;
@@ -182,6 +182,7 @@ impl App {
                     });
                 }
             }
+            Route::Stats => self.load_stats(false),
             Route::Search | Route::Settings => {}
         }
     }
@@ -330,8 +331,34 @@ impl App {
         let key = id.to_string();
         let id = id.to_string();
         self.fetch(move |c| c.playlist(&id), move |s, r| {
-            s.playlist_pages.insert(key, r.map_or_else(Load::Failed, Load::Ready));
+            s.playlist_pages.insert(key.clone(), r.map_or_else(Load::Failed, Load::Ready));
+            s.sort_playlist(&key);
         });
+    }
+
+    /// How the playlist `id` shows its songs.
+    pub fn playlist_sort(&self, id: &str) -> ListSort {
+        self.settings.playlist_sort.get(id).copied().unwrap_or_default()
+    }
+
+    /// Shows the playlist `id` sorted (or in its own order), and remembers it for next time.
+    pub fn set_playlist_sort(&mut self, id: &str, sort: ListSort) {
+        if sort.is_manual() {
+            self.settings.playlist_sort.remove(id);
+        } else {
+            self.settings.playlist_sort.insert(id.to_string(), sort);
+        }
+        self.save_settings();
+        self.sort_playlist(id);
+    }
+
+    /// Orders the loaded playlist `id` as its view sort says.
+    pub fn sort_playlist(&mut self, id: &str) {
+        let sort = self.playlist_sort(id);
+        let ratings = &self.ratings;
+        if let Some(Load::Ready(p)) = self.playlist_pages.get_mut(id) {
+            p.order = if sort.is_manual() { Vec::new() } else { view_order(&p.songs, sort, |s| ratings.get(&s.id).copied().unwrap_or(s.user_rating)) };
+        }
     }
 
     pub fn load_playlists(&mut self) {
@@ -381,6 +408,7 @@ impl App {
                 self.genres = Load::Idle;
                 self.load_route();
             }
+            Route::Stats => self.load_stats(true),
             Route::Search | Route::Settings => {}
         }
         self.load_playlists();
@@ -499,6 +527,7 @@ impl App {
             && index < p.songs.len() {
                 p.songs.remove(index);
             }
+        self.sort_playlist(playlist);
         let id = playlist.to_string();
         let key = id.clone();
         self.fetch(move |c| c.remove_from_playlist(&id, &[index]), move |s, r| {
@@ -580,5 +609,59 @@ impl App {
         self.fetch(move |c| c.lyrics(&id), move |s, r| {
             s.lyrics.insert(key, Load::Ready(r.ok().flatten()));
         });
+    }
+}
+
+/// The order songs show in under `sort`: indexes into `songs`. Ties keep the playlist's order;
+/// the natural direction puts the newest, most played and best rated first.
+pub fn view_order(songs: &[Song], sort: ListSort, rating: impl Fn(&Song) -> u8) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..songs.len()).collect();
+    let lower = |s: &str| s.to_lowercase();
+    let album_pos = |s: &Song| (s.disc_number, s.track);
+    match sort.by {
+        SongSort::Manual => {}
+        SongSort::Title => order.sort_by_cached_key(|&i| lower(&songs[i].title)),
+        SongSort::Artist => order.sort_by_cached_key(|&i| {
+            let s = &songs[i];
+            (lower(s.artist_line()), lower(&s.album), album_pos(s))
+        }),
+        SongSort::Album => order.sort_by_cached_key(|&i| {
+            let s = &songs[i];
+            (lower(&s.album), album_pos(s))
+        }),
+        SongSort::Duration => order.sort_by_key(|&i| songs[i].duration),
+        SongSort::Year => order.sort_by_cached_key(|&i| {
+            let s = &songs[i];
+            (s.year, lower(&s.album), album_pos(s))
+        }),
+        SongSort::Added => order.sort_by(|&a, &b| songs[b].created.cmp(&songs[a].created)),
+        SongSort::Plays => order.sort_by(|&a, &b| songs[b].play_count.cmp(&songs[a].play_count)),
+        SongSort::Rating => order.sort_by(|&a, &b| rating(&songs[b]).cmp(&rating(&songs[a]))),
+    }
+    if sort.reverse {
+        order.reverse();
+    }
+    order
+}
+
+#[cfg(test)]
+mod sort_tests {
+    use super::*;
+
+    fn song(title: &str, artist: &str, duration: u32, plays: u64) -> Song {
+        Song { id: title.into(), title: title.into(), artist: artist.into(), duration, play_count: plays, ..Default::default() }
+    }
+
+    #[test]
+    fn sorts_the_view_only() {
+        let songs = [song("b", "Zed", 200, 1), song("A", "amy", 100, 9), song("c", "Bob", 300, 9)];
+        let by = |by, reverse| view_order(&songs, ListSort { by, reverse }, |s| s.user_rating);
+        assert_eq!(by(SongSort::Manual, false), [0, 1, 2]);
+        assert_eq!(by(SongSort::Manual, true), [2, 1, 0]);
+        assert_eq!(by(SongSort::Title, false), [1, 0, 2]);
+        assert_eq!(by(SongSort::Artist, false), [1, 2, 0]);
+        assert_eq!(by(SongSort::Duration, true), [2, 0, 1]);
+        // Ties keep the playlist's order.
+        assert_eq!(by(SongSort::Plays, false), [1, 2, 0]);
     }
 }

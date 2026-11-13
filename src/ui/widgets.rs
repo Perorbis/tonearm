@@ -68,7 +68,7 @@ fn play_fab(key: String, t: &Theme) -> El {
         .cursor(Cursor::Pointer)
         .role("button")
         .label("Play")
-        .child(icon(&icons::PLAY, 17.0).color(t.on_accent).ml(2.0))
+        .child(icon(&icons::PLAY, 17.0).color(t.on_accent))
 }
 
 /// An album: cover, title, artist; a play button rises on hover.
@@ -194,7 +194,7 @@ impl App {
     pub fn list_songs(&self, list: &ListRef) -> (Vec<Song>, String) {
         match list {
             ListRef::Album(id) => self.album_pages.get(id).and_then(Load::ready).map(|a| (a.songs.clone(), a.name.clone())).unwrap_or_default(),
-            ListRef::Playlist(id) => self.playlist_pages.get(id).and_then(Load::ready).map(|p| (p.songs.clone(), p.name.clone())).unwrap_or_default(),
+            ListRef::Playlist(id) => self.playlist_pages.get(id).and_then(Load::ready).map(|p| (p.shown_songs(), p.name.clone())).unwrap_or_default(),
             ListRef::ArtistTop(id) => {
                 self.artist_pages.get(id).and_then(Load::ready).map(|a| (a.top.clone(), format!("{} · Top songs", a.artist.name))).unwrap_or_default()
             }
@@ -276,14 +276,38 @@ pub fn track_row(s: &App, song: &Song, ctx: RowCtx, t: &Theme, w: f32) -> El {
         None => format!("row-{}-{}", ctx.index, song.id),
     };
     let id = song.id.clone();
+    let lead_w = if ctx.show_cover { 40.0 } else { 28.0 };
+    // What the row starts with, and over it on hover, a button that plays it (or pauses it).
+    let on_cover = ctx.show_cover && !current;
     let lead: El = if current {
-        icon(&icons::WAVE, 15.0).color(t.accent).opacity(if playing { 1.0 } else { 0.55 })
+        icon(&icons::WAVE, 15.0).color(t.accent).opacity(if playing { 1.0 } else { 0.55 }).group_opacity(1.0, 0.0)
     } else if ctx.show_cover {
         cover(s, &song.cover_art, 36.0, 4.0, t)
     } else {
-        text(ctx.number.map(|n| n.to_string()).unwrap_or_default()).font(ty::NUM_BODY).color(t.text3)
+        text(ctx.number.map(|n| n.to_string()).unwrap_or_default()).font(ty::NUM_BODY).color(t.text3).group_opacity(1.0, 0.0)
     };
-    let lead_w = if ctx.show_cover { 40.0 } else { 28.0 };
+    let (pid, pctx) = (id.clone(), ctx.clone());
+    let play_size = if on_cover { 36.0 } else { 28.0 };
+    let play = el()
+        .key("row-play")
+        .size(play_size, play_size)
+        .absolute((lead_w - play_size) / 2.0, (36.0 - play_size) / 2.0)
+        .radius(if on_cover { 4.0 } else { play_size / 2.0 })
+        .center()
+        .fill(if on_cover { Color::BLACK.alpha(0.45) } else { Color::TRANSPARENT })
+        .hover(if on_cover { Color::BLACK.alpha(0.15) } else { t.hover })
+        .cursor(Cursor::Pointer)
+        .role("button")
+        .label(if playing { "Pause" } else { "Play" })
+        .group_opacity(0.0, 1.0)
+        .on_press(move |s: &mut App| {
+            if current {
+                s.toggle_play();
+            } else {
+                s.play_list_at(&pctx.list, pctx.index, &pid);
+            }
+        })
+        .child(icon(if playing { &icons::PAUSE } else { &icons::PLAY }, 15.0).color(if on_cover { Color::WHITE } else if current { t.accent } else { t.text }));
     let title_color = if current { t.accent } else { t.text };
     let mut titles = col().grow(1.0).min_w(0.0).gap(1.0).child(text(song.title.clone()).font(ty::BODY_STRONG).color(title_color).truncate());
     let artist_id = song.artist_id.clone();
@@ -311,7 +335,7 @@ pub fn track_row(s: &App, song: &Song, ctx: RowCtx, t: &Theme, w: f32) -> El {
         .fill(if current { t.accent_soft.alpha(t.accent_soft.a * 0.55) } else { Color::TRANSPARENT })
         .role("row")
         .label(format!("{} by {}", song.title, song.artist_line()))
-        .child(el().w(lead_w).center().child(lead))
+        .child(el().size(lead_w, 36.0).center().child(lead).child(play))
         .child(titles);
     if ctx.show_album && w > 640.0 {
         let album_id = song.album_id.clone();
@@ -329,6 +353,13 @@ pub fn track_row(s: &App, song: &Song, ctx: RowCtx, t: &Theme, w: f32) -> El {
     if ctx.show_album && w > 520.0 {
         let badge = song.is_hi_res().then(|| el().px(5.0).py(2.0).radius(4.0).fill(t.accent_soft).child(text("HI-RES").font(ty::BADGE).color(t.accent)));
         r = r.child(el().w(52.0).center().children(badge));
+    }
+    // Wide lists offer the queue's two ends on hover (the queue itself has its own menu).
+    if w > 520.0 && ctx.queue_id.is_none() {
+        let (first, last) = (song.clone(), song.clone());
+        r = r
+            .child(row_button("queue-first", &icons::QUEUE_FIRST, "Add to Front of Queue", t).on_press(move |s: &mut App| s.play_next(vec![first.clone()])))
+            .child(row_button("queue-last", &icons::QUEUE_LAST, "Add to End of Queue", t).on_press(move |s: &mut App| s.add_to_queue(vec![last.clone()])));
     }
     let star_id = id.clone();
     let heart = el()
@@ -369,7 +400,23 @@ pub fn track_row(s: &App, song: &Song, ctx: RowCtx, t: &Theme, w: f32) -> El {
         .on_secondary_press(move |s: &mut App, p: PointerPress, tx: &mut Tx| song_menu(s, &menu_song, &menu_ctx, p, tx))
 }
 
-/// The song menu: play next, queue, radio, go to, playlists, favourite, rating, remove.
+/// A small round button that shows while its row is hovered.
+fn row_button(key: &str, ic: &'static rune::Icon, label: &str, t: &Theme) -> El {
+    el().key(key)
+        .size(28.0, 28.0)
+        .center()
+        .radius(14.0)
+        .hover(t.hover)
+        .cursor(Cursor::Pointer)
+        .role("button")
+        .label(label)
+        .help(label)
+        .group_opacity(0.0, 1.0)
+        .child(icon(ic, 15.0).color(t.text2))
+}
+
+/// The song menu: play, the queue's front or end, radio, go to, playlists, favourite, rating,
+/// remove.
 pub fn song_menu(s: &mut App, song: &Song, ctx: &RowCtx, anchor: impl Into<rune::PopupAnchor>, tx: &mut Tx) {
     let starred = s.is_starred(&song.id, song.is_starred());
     let rating = s.rating(&song.id, song.user_rating);
@@ -384,10 +431,11 @@ pub fn song_menu(s: &mut App, song: &Song, ctx: &RowCtx, anchor: impl Into<rune:
         let label = if n == 0 { "No rating".to_string() } else { "★".repeat(n as usize) };
         stars = stars.item(PopupItem::new(format!("rate:{n}"), label).checked(rating == n));
     }
+    let in_queue = ctx.queue_id.is_some();
     let mut menu = PopupMenu::new()
         .item(PopupItem::new("play", "Play"))
-        .item(PopupItem::new("next", "Play Next"))
-        .item(PopupItem::new("queue", "Add to Queue"))
+        .item(PopupItem::new("next", if in_queue { "Move to Front of Queue" } else { "Add to Front of Queue" }))
+        .item(PopupItem::new("queue", if in_queue { "Move to End of Queue" } else { "Add to End of Queue" }))
         .separator()
         .item(PopupItem::new("radio", "Start Radio"))
         .separator()
@@ -413,7 +461,10 @@ pub fn song_menu(s: &mut App, song: &Song, ctx: &RowCtx, anchor: impl Into<rune:
                 Some(q) => s.move_up_next(q),
                 None => s.play_next(vec![song.clone()]),
             },
-            "queue" => s.add_to_queue(vec![song.clone()]),
+            "queue" => match ctx.queue_id {
+                Some(q) => s.move_to_end(q),
+                None => s.add_to_queue(vec![song.clone()]),
+            },
             "radio" => s.start_radio(song.clone()),
             "album" => s.navigate(Route::Album(song.album_id.clone())),
             "artist" => s.navigate(Route::Artist(song.artist_id.clone())),
@@ -421,7 +472,9 @@ pub fn song_menu(s: &mut App, song: &Song, ctx: &RowCtx, anchor: impl Into<rune:
             "star" => s.toggle_star(StarKind::Song, &song.id, starred),
             "remove-pl" => {
                 if let ListRef::Playlist(p) = &ctx.list {
-                    s.remove_from_playlist(p, ctx.index);
+                    // The row's place in the view; the server counts in the playlist's own order.
+                    let index = s.playlist_pages.get(p).and_then(Load::ready).map_or(ctx.index, |pl| pl.original_index(ctx.index));
+                    s.remove_from_playlist(p, index);
                 }
             }
             "remove-q" => {
@@ -451,8 +504,8 @@ pub fn album_menu(s: &mut App, id: &str, artist_id: &str, anchor: impl Into<rune
     let menu = PopupMenu::new()
         .item(PopupItem::new("play", "Play"))
         .item(PopupItem::new("shuffle", "Shuffle"))
-        .item(PopupItem::new("next", "Play Next"))
-        .item(PopupItem::new("queue", "Add to Queue"))
+        .item(PopupItem::new("next", "Add to Front of Queue"))
+        .item(PopupItem::new("queue", "Add to End of Queue"))
         .separator()
         .item(PopupItem::new("radio", "Start Radio"))
         .item(PopupItem::new("artist", "Go to Artist").enabled(!artist_id.is_empty()))

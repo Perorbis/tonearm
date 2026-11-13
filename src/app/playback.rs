@@ -99,7 +99,7 @@ impl App {
         } else {
             self.preload_next();
         }
-        self.toast(if n == 1 { "Playing next".to_string() } else { format!("{n} songs playing next") });
+        self.toast(if n == 1 { "Added to the front of the queue".to_string() } else { format!("Added {n} songs to the front of the queue") });
         self.queue_changed();
     }
 
@@ -112,7 +112,7 @@ impl App {
         } else {
             self.preload_next();
         }
-        self.toast(if n == 1 { "Added to queue".to_string() } else { format!("Added {n} songs to queue") });
+        self.toast(if n == 1 { "Added to the end of the queue".to_string() } else { format!("Added {n} songs to the end of the queue") });
         self.queue_changed();
     }
 
@@ -150,10 +150,63 @@ impl App {
         self.play_current(at, false);
     }
 
-    fn preload_next(&mut self) {
-        let next = self.queue.next_index().and_then(|i| self.queue.items().get(i).cloned());
-        let req = next.and_then(|item| self.request(item.id, &item.song));
-        self.engine.preload(req);
+    /// Lines up what follows the current song: the next one gaplessly, and as many after it as
+    /// the settings download ahead.
+    pub fn preload_next(&mut self) {
+        let mut reqs = Vec::new();
+        let Some(next) = self.queue.next_index() else {
+            self.engine.preload(reqs);
+            return;
+        };
+        if let Some(item) = self.queue.items().get(next).cloned()
+            && let Some(req) = self.request(item.id, &item.song)
+        {
+            reqs.push(req);
+        }
+        let ahead = self.settings.prefetch.clamp(1, 50) as usize - 1;
+        if ahead > 0 && self.queue.repeat != crate::queue::Repeat::One {
+            let len = self.queue.len();
+            let current = self.queue.current_item().map(|i| i.song.id.clone());
+            let mut seen: std::collections::HashSet<String> = reqs.iter().map(|r| r.url.clone()).collect();
+            let wrap = self.queue.repeat == crate::queue::Repeat::All;
+            let mut i = next;
+            for _ in 0..len {
+                if reqs.len() > ahead {
+                    break;
+                }
+                i += 1;
+                if i >= len {
+                    if !wrap {
+                        break;
+                    }
+                    i = 0;
+                }
+                let Some(item) = self.queue.items().get(i) else { break };
+                if current.as_deref() == Some(item.song.id.as_str()) {
+                    continue;
+                }
+                if let Some(req) = self.prefetch_request(&item.song)
+                    && seen.insert(req.url.clone())
+                {
+                    reqs.push(req);
+                }
+            }
+        }
+        self.engine.preload(reqs);
+    }
+
+    /// A song to download ahead of time: no play of its own (token 0), matched by its URL
+    /// when it plays.
+    fn prefetch_request(&self, song: &Song) -> Option<TrackRequest> {
+        let client = self.client.as_ref()?;
+        Some(TrackRequest {
+            token: 0,
+            url: client.stream_url(&song.id),
+            fallback_url: None,
+            ext: song.suffix.clone(),
+            gain: self.replay_gain(song),
+            duration: song.duration as f64,
+        })
     }
 
     pub fn toggle_play(&mut self) {
@@ -252,6 +305,17 @@ impl App {
         self.queue_changed();
     }
 
+    /// Moves a queued entry to the end of the queue.
+    pub fn move_to_end(&mut self, id: u64) {
+        if self.queue.index_of(id).is_none() || Some(id) == self.queue.current_item().map(|i| i.id) {
+            return;
+        }
+        let last = self.queue.len().saturating_sub(1);
+        self.queue.move_to(id, last);
+        self.preload_next();
+        self.queue_changed();
+    }
+
     pub fn remove_from_queue(&mut self, id: u64) {
         let was_current = self.queue.current_item().map(|i| i.id) == Some(id);
         self.queue.remove(id);
@@ -346,6 +410,7 @@ impl App {
     pub(super) fn on_engine(&mut self, e: Event) {
         match e {
             Event::Started { token } => {
+                self.session.plays += 1;
                 self.player.loading = false;
                 self.player.failures = 0;
                 self.player.status.error = None;
@@ -387,6 +452,9 @@ impl App {
                 self.quiet = true;
                 if self.player.status.token != Some(token) {
                     return;
+                }
+                if self.player.status.playing {
+                    self.session.listened += 1.0;
                 }
                 self.player.position = position;
                 self.player.elapsed.set(fmt_time(position));

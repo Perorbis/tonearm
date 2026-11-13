@@ -103,7 +103,7 @@ fn transport(s: &App, t: &Theme, big: bool) -> El {
         .role("button")
         .label(if playing { "Pause" } else { "Play" })
         .on_press(|s: &mut App| s.toggle_play())
-        .child(icon(if playing { &icons::PAUSE } else { &icons::PLAY }, main * 0.44).color(t.bg).ml(if playing { 0.0 } else { main * 0.05 }));
+        .child(icon(if playing { &icons::PAUSE } else { &icons::PLAY }, main * 0.44).color(t.bg));
     let small = if big { 20.0 } else { 15.0 };
     let skip = if big { 26.0 } else { 19.0 };
     row()

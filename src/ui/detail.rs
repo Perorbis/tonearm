@@ -8,6 +8,7 @@ use super::theme::{PAGE_PAD, TILE_GAP, Theme, ty};
 use super::widgets::{self, ListRef, RowCtx, album_tile, artist_tile, track_row};
 use crate::app::{App, Load, Route};
 use crate::art;
+use crate::config::{ListSort, SongSort};
 use crate::subsonic::{Album, StarKind};
 
 /// The cover, huge and blurred, washing the top of a page in its colours.
@@ -221,7 +222,8 @@ pub fn playlist(s: &App, id: &str, t: &Theme, w: f32) -> El {
             .w(inner.min(560.0))
             .px(8.0)
             .radius(8.0)
-            .fill(t.field),
+            .fill(t.field)
+            .focus_within_ring(2.0, 0.0, t.accent),
         None => text(p.name.clone()).font(ty::HERO).color(t.text).max_lines(2),
     };
     let mut info = col().grow(1.0).min_w(0.0).gap(6.0).justify_end().child(text("PLAYLIST").font(ty::CAPTION).color(t.text2)).child(title);
@@ -241,7 +243,10 @@ pub fn playlist(s: &App, id: &str, t: &Theme, w: f32) -> El {
             let (songs, name) = s.list_songs(&ListRef::Playlist(shuf_id.clone()));
             s.play_songs(songs, 0, name, true);
         }))
-        .child(round_more("pl-more", t).on_press_tx(move |s: &mut App, tx: &mut Tx| playlist_menu(s, &more_id, &more_name, "pl-more", tx)));
+        .child(round_more("pl-more", t).on_press_tx(move |s: &mut App, tx: &mut Tx| playlist_menu(s, &more_id, &more_name, "pl-more", tx)))
+        .child(el().w(6.0))
+        .child(sort_picker(&p.id, s.playlist_sort(&p.id), t))
+        .child(reverse_button(&p.id, s.playlist_sort(&p.id), t));
     info = info.child(buttons.mt(14.0));
     let head = el().w_full().child(backdrop(s, &p.cover_art, 360.0, t)).child(row().w_full().px(PAGE_PAD).pt(16.0).pb(30.0).gap(28.0).items_end().child(cover.shadow(18.0, 44.0, t.shadow)).child(info));
     let mut page = col().w_full().pb(48.0).child(head);
@@ -249,16 +254,68 @@ pub fn playlist(s: &App, id: &str, t: &Theme, w: f32) -> El {
         return page.child(widgets::empty(t, "This playlist is empty", "Add songs from their ⋯ menu."));
     }
     let key = p.id.clone();
-    let get = super::pages::getter(move |s: &App| -> &[crate::subsonic::Song] { s.playlist_pages.get(&key).and_then(Load::ready).map_or(&[], |p| p.songs.as_slice()) });
+    let get = super::pages::song_getter(move |s: &App, i| s.playlist_pages.get(&key).and_then(Load::ready).and_then(|p| p.shown(i)));
     page = page.child(col().px(PAGE_PAD).child(list_header(inner, true, t)).child(song_list("pl-songs", ListRef::Playlist(p.id.clone()), p.songs.len(), inner, t, get, true, None)));
     page
+}
+
+/// How the playlist shows its songs: its own order or sorted (the view only).
+fn sort_picker(id: &str, sort: ListSort, t: &Theme) -> El {
+    let id = id.to_string();
+    row()
+        .key("pl-sort")
+        .h(36.0)
+        .px(14.0)
+        .gap(7.0)
+        .center_y()
+        .radius(18.0)
+        .fill(t.field)
+        .hover(t.hover)
+        .cursor(Cursor::Pointer)
+        .role("combobox")
+        .label("Sort songs")
+        .help("Sort the songs shown (the playlist itself keeps its order)")
+        .on_press_tx(move |_: &mut App, tx: &mut Tx| {
+            let items = SongSort::ALL.map(|k| PopupItem::new(k.id(), k.label()).checked(k == sort.by));
+            let id = id.clone();
+            tx.popup_menu(PopupMenu::new().items(items), "pl-sort", move |s: &mut App, picked, _| {
+                if let Some(by) = picked.and_then(|p| SongSort::ALL.into_iter().find(|k| k.id() == p)) {
+                    let reverse = s.playlist_sort(&id).reverse;
+                    s.set_playlist_sort(&id, ListSort { by, reverse });
+                }
+            });
+        })
+        .child(text(sort.by.label()).font(ty::SMALL_STRONG).color(t.text))
+        .child(icon(&icons::CHEVRON_DOWN, 12.0).color(t.text2))
+}
+
+/// Shows the songs back to front (the view only).
+fn reverse_button(id: &str, sort: ListSort, t: &Theme) -> El {
+    let id = id.to_string();
+    let label = if sort.reverse { "Reversed: show in order" } else { "Reverse the order" };
+    el().key("pl-reverse")
+        .size(36.0, 36.0)
+        .radius(18.0)
+        .center()
+        .fill(if sort.reverse { t.accent_soft } else { t.field })
+        .hover(t.hover)
+        .cursor(Cursor::Pointer)
+        .role("switch")
+        .checked(sort.reverse)
+        .label(label)
+        .help(label)
+        .on_press(move |s: &mut App| {
+            let cur = s.playlist_sort(&id);
+            s.set_playlist_sort(&id, ListSort { reverse: !cur.reverse, ..cur });
+        })
+        .child(icon(&icons::SORT, 16.0).color(if sort.reverse { t.accent } else { t.text }))
 }
 
 pub fn playlist_menu(s: &mut App, id: &str, name: &str, anchor: impl Into<rune::PopupAnchor>, tx: &mut Tx) {
     let _ = s;
     let menu = PopupMenu::new()
-        .item(PopupItem::new("next", "Play Next"))
-        .item(PopupItem::new("queue", "Add to Queue"))
+        .item(PopupItem::new("next", "Add to Front of Queue"))
+        .item(PopupItem::new("queue", "Add to End of Queue"))
         .separator()
         .item(PopupItem::new("rename", "Rename…"))
         .item(PopupItem::new("delete", format!("Delete “{name}”")));
