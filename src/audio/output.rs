@@ -1,0 +1,304 @@
+//! The sound card: a cpal stream fed from a lock-free ring of interleaved `f32`.
+//!
+//! The stream opens at the song's own sample rate when the device has it. On macOS cpal then
+//! switches the device's clock to that rate, so a 96 kHz file reaches the DAC as 96 kHz with
+//! no resampling (bit-perfect at full volume). Elsewhere it opens at the device's rate and the
+//! engine resamples.
+//!
+//! The audio callback never locks or allocates. Samples carry an implicit index (`written` on
+//! the producer side, `consumed` on the callback side); a flush says "everything before index
+//! N is stale" and the callback skips those, so a seek or a skip never waits on the callback.
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::time::Duration;
+
+use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+use cpal::{FromSample, SampleFormat, SizedSample};
+
+#[derive(Debug, Default)]
+pub struct OutShared {
+    pub consumed: AtomicU64,
+    pub discard_until: AtomicU64,
+    /// Linear gain as `f32` bits.
+    pub gain: AtomicU32,
+    pub failed: AtomicBool,
+    pub underruns: AtomicU64,
+}
+
+impl OutShared {
+    pub fn set_gain(&self, g: f32) {
+        self.gain.store(g.to_bits(), Ordering::Relaxed);
+    }
+}
+
+enum Stream {
+    Device(cpal::Stream),
+    /// A pretend device that consumes samples on a thread at `speed`× real time: for tests and
+    /// machines without sound (`TONEARM_VIRTUAL_OUTPUT=<speed>`).
+    Virtual { running: Arc<AtomicBool>, _stop: StopOnDrop },
+}
+
+struct StopOnDrop(Arc<AtomicBool>);
+
+impl Drop for StopOnDrop {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Release);
+        // The thread sees it within one period and ends.
+    }
+}
+
+pub struct Output {
+    stream: Stream,
+    pub rate: u32,
+    pub channels: usize,
+    pub device: String,
+    producer: rtrb::Producer<f32>,
+    pub written: u64,
+    pub shared: Arc<OutShared>,
+    pub playing: bool,
+    default_device: bool,
+    /// How many times faster than real time the device plays (1 for real devices).
+    pub speed: f64,
+}
+
+pub fn device_name(d: &cpal::Device) -> String {
+    d.description().map(|d| d.name().to_string()).unwrap_or_else(|_| "Unknown device".into())
+}
+
+/// Output devices by name, the default first.
+pub fn devices() -> Vec<String> {
+    let host = cpal::default_host();
+    let default = host.default_output_device().map(|d| device_name(&d));
+    let mut out: Vec<String> = default.iter().cloned().collect();
+    if let Ok(list) = host.output_devices() {
+        for d in list {
+            let n = device_name(&d);
+            if !out.contains(&n) {
+                out.push(n);
+            }
+        }
+    }
+    out
+}
+
+impl Output {
+    /// Opens `device` (the default when `None` or gone) for `channels` channels, at `rate` when
+    /// `match_rate` and the device can, else at its own rate.
+    pub fn open(device: Option<&str>, rate: u32, channels: usize, match_rate: bool, gain: f32) -> Result<Output, String> {
+        if let Some(speed) = std::env::var("TONEARM_VIRTUAL_OUTPUT").ok().and_then(|v| v.parse::<f64>().ok()) {
+            return Ok(Self::open_virtual(rate, channels.max(2), gain, speed));
+        }
+        let host = cpal::default_host();
+        let dev = device
+            .and_then(|want| host.output_devices().ok()?.find(|d| device_name(d) == want))
+            .or_else(|| host.default_output_device())
+            .ok_or("No sound output device")?;
+        let default = dev.default_output_config().map_err(|e| e.to_string())?;
+        let configs: Vec<_> = dev.supported_output_configs().map(|c| c.collect()).unwrap_or_default();
+        let want_ch = channels.max(2) as u16;
+        let ch_ok = |c: &cpal::SupportedStreamConfigRange| c.channels() == want_ch;
+        let out_ch = if configs.iter().any(ch_ok) { want_ch } else { default.channels() };
+        let fits = |c: &cpal::SupportedStreamConfigRange, r: u32| c.channels() == out_ch && c.min_sample_rate() <= r && r <= c.max_sample_rate();
+        let out_rate = if match_rate && configs.iter().any(|c| fits(c, rate)) { rate } else { default.sample_rate() };
+        let format = if configs.iter().any(|c| fits(c, out_rate) && c.sample_format() == SampleFormat::F32) {
+            SampleFormat::F32
+        } else {
+            configs.iter().find(|c| fits(c, out_rate)).map(|c| c.sample_format()).unwrap_or(default.sample_format())
+        };
+        let config = cpal::StreamConfig { channels: out_ch, sample_rate: out_rate, buffer_size: cpal::BufferSize::Default };
+        // About 0.75 s of audio: rides out a busy machine without holding much memory.
+        let capacity = (out_rate as usize * out_ch as usize * 3 / 4).max(8192);
+        let (producer, consumer) = rtrb::RingBuffer::<f32>::new(capacity);
+        let shared = Arc::new(OutShared::default());
+        shared.set_gain(gain);
+        let feeder = Feeder::new(consumer, shared.clone());
+        let stream = Stream::Device(match format {
+            SampleFormat::I16 => build::<i16>(&dev, &config, feeder, shared.clone()),
+            SampleFormat::I32 => build::<i32>(&dev, &config, feeder, shared.clone()),
+            SampleFormat::U16 => build::<u16>(&dev, &config, feeder, shared.clone()),
+            _ => build::<f32>(&dev, &config, feeder, shared.clone()),
+        }?);
+        let name = device_name(&dev);
+        let default_device = device.is_none_or(|want| want != name);
+        Ok(Output { stream, rate: out_rate, channels: out_ch as usize, device: name, producer, written: 0, shared, playing: false, default_device, speed: 1.0 })
+    }
+
+    fn open_virtual(rate: u32, channels: usize, gain: f32, speed: f64) -> Output {
+        let capacity = (rate as usize * channels * 3 / 4).max(8192);
+        let (producer, consumer) = rtrb::RingBuffer::<f32>::new(capacity);
+        let shared = Arc::new(OutShared::default());
+        shared.set_gain(gain);
+        let running = Arc::new(AtomicBool::new(false));
+        let alive = Arc::new(AtomicBool::new(true));
+        let mut feeder = Feeder::new(consumer, shared.clone());
+        let (r, a) = (running.clone(), alive.clone());
+        let period = Duration::from_millis(10);
+        let per_tick = ((rate as f64 * speed * period.as_secs_f64()) as usize).max(1) * channels;
+        std::thread::spawn(move || {
+            let mut buf = vec![0f32; per_tick];
+            while a.load(Ordering::Acquire) {
+                std::thread::sleep(period);
+                if r.load(Ordering::Acquire) {
+                    feeder.fill(&mut buf);
+                }
+            }
+        });
+        Output {
+            stream: Stream::Virtual { running, _stop: StopOnDrop(alive) },
+            rate,
+            channels,
+            device: "Virtual output".into(),
+            producer,
+            written: 0,
+            shared,
+            playing: false,
+            default_device: true,
+            speed,
+        }
+    }
+
+    pub fn free(&self) -> usize {
+        self.producer.slots()
+    }
+
+    pub fn capacity(&self) -> usize {
+        self.producer.buffer().capacity()
+    }
+
+    /// Pushes as much of `samples` (in this output's channel layout) as fits; returns how many.
+    pub fn push(&mut self, samples: &[f32]) -> usize {
+        let n = samples.len().min(self.producer.slots());
+        if n == 0 {
+            return 0;
+        }
+        if let Ok(mut chunk) = self.producer.write_chunk(n) {
+            let (a, b) = chunk.as_mut_slices();
+            a.copy_from_slice(&samples[..a.len()]);
+            b.copy_from_slice(&samples[a.len()..n]);
+            chunk.commit_all();
+        }
+        self.written += n as u64;
+        n
+    }
+
+    /// Everything pushed so far is stale: the callback skips it.
+    pub fn flush(&mut self) {
+        self.shared.discard_until.store(self.written, Ordering::Release);
+    }
+
+    pub fn consumed(&self) -> u64 {
+        self.shared.consumed.load(Ordering::Acquire)
+    }
+
+    /// Samples pushed but not yet played.
+    pub fn buffered(&self) -> u64 {
+        self.written.saturating_sub(self.consumed().max(self.shared.discard_until.load(Ordering::Acquire)))
+    }
+
+    pub fn play(&mut self) {
+        if !self.playing {
+            self.playing = match &self.stream {
+                Stream::Device(s) => s.play().is_ok(),
+                Stream::Virtual { running, .. } => {
+                    running.store(true, Ordering::Release);
+                    true
+                }
+            };
+        }
+    }
+
+    pub fn pause(&mut self) {
+        if self.playing {
+            match &self.stream {
+                Stream::Device(s) => drop(s.pause()),
+                Stream::Virtual { running, .. } => running.store(false, Ordering::Release),
+            }
+            self.playing = false;
+        }
+    }
+
+    /// True when this output is on `device` (`None`: the system default).
+    pub fn device_matches(&self, device: Option<&str>) -> bool {
+        match device {
+            None => self.default_device,
+            Some(d) => d == self.device,
+        }
+    }
+
+    pub fn failed(&self) -> bool {
+        self.shared.failed.load(Ordering::Acquire)
+    }
+}
+
+/// The callback's side of the ring. Never locks or allocates.
+struct Feeder {
+    consumer: rtrb::Consumer<f32>,
+    shared: Arc<OutShared>,
+    consumed: u64,
+    gain: f32,
+}
+
+impl Feeder {
+    fn new(consumer: rtrb::Consumer<f32>, shared: Arc<OutShared>) -> Feeder {
+        let gain = f32::from_bits(shared.gain.load(Ordering::Relaxed));
+        Feeder { consumer, shared, consumed: 0, gain }
+    }
+
+    fn fill<T: SizedSample + FromSample<f32>>(&mut self, data: &mut [T]) {
+        // Skip what a flush made stale.
+        let stale = self.shared.discard_until.load(Ordering::Acquire);
+        if self.consumed < stale {
+            let n = ((stale - self.consumed) as usize).min(self.consumer.slots());
+            if let Ok(chunk) = self.consumer.read_chunk(n) {
+                chunk.commit_all();
+            }
+            self.consumed += n as u64;
+        }
+        let target = f32::from_bits(self.shared.gain.load(Ordering::Relaxed));
+        let n = if self.consumed < stale { 0 } else { data.len().min(self.consumer.slots()) };
+        let mut i = 0;
+        if n > 0
+            && let Ok(chunk) = self.consumer.read_chunk(n) {
+                let (a, b) = chunk.as_slices();
+                // Gain changes ramp over one callback so volume moves don't click; exactly 1.0
+                // passes samples through untouched.
+                let step = (target - self.gain) / n as f32;
+                let mut g = self.gain;
+                for s in a.iter().chain(b.iter()) {
+                    let v = if g == 1.0 && step == 0.0 { *s } else { *s * g };
+                    data[i] = T::from_sample(v);
+                    g += step;
+                    i += 1;
+                }
+                chunk.commit_all();
+            }
+        self.gain = target;
+        if i < data.len() {
+            if self.consumed >= stale && i > 0 {
+                self.shared.underruns.fetch_add(1, Ordering::Relaxed);
+            }
+            for d in &mut data[i..] {
+                *d = T::EQUILIBRIUM;
+            }
+        }
+        self.consumed += i as u64;
+        self.shared.consumed.store(self.consumed, Ordering::Release);
+    }
+}
+
+fn build<T>(dev: &cpal::Device, config: &cpal::StreamConfig, mut feeder: Feeder, shared: Arc<OutShared>) -> Result<cpal::Stream, String>
+where
+    T: SizedSample + FromSample<f32>,
+{
+    dev.build_output_stream::<T, _, _>(
+        *config,
+        move |data: &mut [T], _| feeder.fill(data),
+        move |e| {
+            eprintln!("tonearm: audio output error: {e}");
+            shared.failed.store(true, Ordering::Release);
+        },
+        None,
+    )
+    .map_err(|e| e.to_string())
+}
