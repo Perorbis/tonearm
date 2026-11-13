@@ -1,0 +1,584 @@
+//! Reaching the server and loading (and changing) the library.
+
+use super::{App, ArtistPage, Load, Route, Screen};
+use crate::config;
+use crate::subsonic::{AlbumListKind, Client, Credentials, Song, StarKind};
+
+const ALBUM_PAGE: u32 = 120;
+const SONG_PAGE: u32 = 300;
+const CACHE_PAGES: usize = 48;
+
+fn bound<T>(map: &mut std::collections::HashMap<String, T>, keep: &str) {
+    if map.len() > CACHE_PAGES {
+        let drop: Vec<String> = map.keys().filter(|k| k.as_str() != keep).take(map.len() - CACHE_PAGES).cloned().collect();
+        for k in drop {
+            map.remove(&k);
+        }
+    }
+}
+
+impl App {
+    /// Reads the saved token and reaches the server, at launch.
+    pub fn connect_saved(&mut self) {
+        let settings = self.settings.clone();
+        let env = (std::env::var("TONEARM_SERVER"), std::env::var("TONEARM_USER"), std::env::var("TONEARM_PASS"));
+        let bus = self.bus.clone();
+        let sync = self.sync;
+        let work = move || {
+            let creds = match env {
+                (Ok(server), Ok(user), Ok(pass)) => Some(Credentials::from_password(&server, &user, &pass)),
+                _ => config::load_credentials(&settings),
+            };
+            let Some(creds) = creds else { return Err("Sign in to your server".to_string()) };
+            let client = Client::new(creds);
+            let name = client.ping().map_err(|e| e.to_string());
+            Ok((client, name))
+        };
+        let done = |s: &mut App, r: Result<(Client, Result<String, String>), String>| match r {
+            Ok((client, Ok(name))) => s.connected(client, name),
+            Ok((_, Err(e))) | Err(e) => {
+                s.screen = Screen::Login;
+                s.login.error = Some(e);
+            }
+        };
+        if sync {
+            let r = work();
+            done(self, r);
+        } else {
+            std::thread::spawn(move || {
+                let r = work();
+                bus.send(Box::new(move |s: &mut App| done(s, r)));
+            });
+        }
+    }
+
+    pub fn sign_in(&mut self) {
+        if self.login.busy {
+            return;
+        }
+        let server = self.login.server.text.trim().to_string();
+        let user = self.login.user.text.trim().to_string();
+        let pass = self.login.password.text.clone();
+        if server.is_empty() || user.is_empty() {
+            self.login.error = Some("Enter your server's address and your username".into());
+            return;
+        }
+        self.login.busy = true;
+        self.login.error = None;
+        let mut settings = self.settings.clone();
+        let bus = self.bus.clone();
+        std::thread::spawn(move || {
+            let creds = Credentials::from_password(&server, &user, &pass);
+            let client = Client::new(creds.clone());
+            let r = client.ping().and_then(|name| {
+                config::store_credentials(&creds, &mut settings).map_err(|e| crate::subsonic::Error::Parse(format!("can't save the sign-in: {e}")))?;
+                Ok(name)
+            });
+            bus.send(Box::new(move |s: &mut App| {
+                s.login.busy = false;
+                match r {
+                    Ok(name) => {
+                        s.settings = settings;
+                        s.save_settings();
+                        s.login.password.clear();
+                        s.connected(client, name);
+                    }
+                    Err(e) => s.login.error = Some(e.to_string()),
+                }
+            }));
+        });
+    }
+
+    fn connected(&mut self, client: Client, name: String) {
+        self.client = Some(client);
+        self.server_name = name;
+        self.screen = Screen::Main;
+        self.art.retry_failed();
+        self.load_route();
+        self.load_playlists();
+        if self.settings.sync_queue && self.queue.is_empty() {
+            self.fetch(|c| c.play_queue(), |s, r| {
+                if let Ok(q) = r
+                    && !q.songs.is_empty() && s.queue.is_empty() {
+                        let at = q.position as f64 / 1000.0;
+                        s.queue.restore(q.songs, q.current.as_deref());
+                        s.cue_current(at);
+                    }
+            });
+        }
+    }
+
+    pub fn sign_out(&mut self) {
+        self.engine.stop();
+        config::forget_credentials(&mut self.settings);
+        self.save_settings();
+        self.client = None;
+        self.queue.clear();
+        self.home = Default::default();
+        self.albums = Default::default();
+        self.songs = Default::default();
+        self.artists = Load::Idle;
+        self.genres = Load::Idle;
+        self.playlists = Load::Idle;
+        self.favorites = Load::Idle;
+        self.album_pages.clear();
+        self.artist_pages.clear();
+        self.playlist_pages.clear();
+        self.genre_pages.clear();
+        self.starred.clear();
+        self.ratings.clear();
+        self.art.clear();
+        self.route = Route::Home;
+        self.back.clear();
+        self.forward.clear();
+        self.now_playing = false;
+        self.screen = Screen::Login;
+    }
+
+    /// Fetches what the page shown needs, when it isn't here.
+    pub fn load_route(&mut self) {
+        match self.route.clone() {
+            Route::Home => self.load_home(false),
+            Route::Albums => {
+                if self.albums.items.is_empty() && !self.albums.loading {
+                    self.load_more_albums();
+                }
+            }
+            Route::Songs => {
+                if self.songs.items.is_empty() && !self.songs.loading {
+                    self.load_more_songs();
+                }
+            }
+            Route::Artists => {
+                if self.artists.is_idle() || matches!(self.artists, Load::Failed(_)) {
+                    self.artists = Load::Loading;
+                    self.fetch(|c| c.artists(), |s, r| s.artists = r.map_or_else(Load::Failed, Load::Ready));
+                }
+            }
+            Route::Genres => {
+                if self.genres.is_idle() {
+                    self.genres = Load::Loading;
+                    self.fetch(
+                        |c| c.genres(),
+                        |s, r| {
+                            s.genres = r.map_or_else(Load::Failed, |mut g| {
+                                g.sort_by(|a, b| b.album_count.cmp(&a.album_count));
+                                Load::Ready(g)
+                            })
+                        },
+                    );
+                }
+            }
+            Route::Favorites => self.load_favorites(),
+            Route::Album(id) => self.load_album(&id),
+            Route::Artist(id) => self.load_artist(&id),
+            Route::Playlist(id) => self.load_playlist(&id, false),
+            Route::Genre(g) => {
+                if !self.genre_pages.contains_key(&g) {
+                    self.genre_pages.insert(g.clone(), Load::Loading);
+                    let key = g.clone();
+                    self.fetch(move |c| c.albums_by_genre(&g, 200, 0), move |s, r| {
+                        s.genre_pages.insert(key, r.map_or_else(Load::Failed, Load::Ready));
+                    });
+                }
+            }
+            Route::Search | Route::Settings => {}
+        }
+    }
+
+    pub fn load_home(&mut self, refresh: bool) {
+        use AlbumListKind as K;
+        let lists = [(K::Recent, 0), (K::Newest, 1), (K::Frequent, 2), (K::Random, 3), (K::Starred, 4)];
+        for (kind, slot) in lists {
+            let target = match slot {
+                0 => &mut self.home.recent,
+                1 => &mut self.home.newest,
+                2 => &mut self.home.frequent,
+                3 => &mut self.home.random,
+                _ => &mut self.home.starred,
+            };
+            if !refresh && !target.is_idle() {
+                continue;
+            }
+            if target.is_idle() {
+                *target = Load::Loading;
+            }
+            self.fetch(move |c| c.album_list(kind, 24, 0), move |s, r| {
+                let v = r.map_or_else(Load::Failed, Load::Ready);
+                match slot {
+                    0 => s.home.recent = v,
+                    1 => s.home.newest = v,
+                    2 => s.home.frequent = v,
+                    3 => s.home.random = v,
+                    _ => s.home.starred = v,
+                }
+            });
+        }
+    }
+
+    pub fn set_album_sort(&mut self, kind: AlbumListKind) {
+        if self.album_sort == kind {
+            return;
+        }
+        self.album_sort = kind;
+        let generation = self.albums.generation + 1;
+        self.albums = super::Paged { generation, ..Default::default() };
+        self.load_more_albums();
+    }
+
+    pub fn load_more_albums(&mut self) {
+        if self.albums.loading || self.albums.done {
+            return;
+        }
+        self.albums.loading = true;
+        let (kind, offset, generation) = (self.album_sort, self.albums.items.len() as u32, self.albums.generation);
+        self.fetch(move |c| c.album_list(kind, ALBUM_PAGE, offset), move |s, r| {
+            if s.albums.generation != generation {
+                return;
+            }
+            s.albums.loading = false;
+            match r {
+                Ok(page) => {
+                    s.albums.done = (page.len() as u32) < ALBUM_PAGE || kind == AlbumListKind::Random;
+                    s.albums.items.extend(page);
+                }
+                Err(e) => s.albums.error = Some(e),
+            }
+        });
+    }
+
+    pub fn load_more_songs(&mut self) {
+        if self.songs.loading || self.songs.done {
+            return;
+        }
+        self.songs.loading = true;
+        let offset = self.songs.items.len() as u32;
+        self.fetch(move |c| c.songs_page(offset, SONG_PAGE), move |s, r| {
+            s.songs.loading = false;
+            match r {
+                Ok(page) => {
+                    s.songs.done = (page.len() as u32) < SONG_PAGE;
+                    s.songs.items.extend(page);
+                }
+                Err(e) => s.songs.error = Some(e),
+            }
+        });
+    }
+
+    pub fn load_favorites(&mut self) {
+        if matches!(self.favorites, Load::Loading) {
+            return;
+        }
+        if self.favorites.is_idle() {
+            self.favorites = Load::Loading;
+        }
+        self.fetch(|c| c.starred(), |s, r| s.favorites = r.map_or_else(Load::Failed, Load::Ready));
+    }
+
+    pub fn load_album(&mut self, id: &str) {
+        if matches!(self.album_pages.get(id), Some(Load::Ready(_) | Load::Loading)) {
+            return;
+        }
+        self.album_pages.insert(id.to_string(), Load::Loading);
+        bound(&mut self.album_pages, id);
+        let key = id.to_string();
+        let id = id.to_string();
+        self.fetch(move |c| c.album(&id), move |s, r| {
+            s.album_pages.insert(key, r.map_or_else(Load::Failed, Load::Ready));
+        });
+    }
+
+    pub fn load_artist(&mut self, id: &str) {
+        if matches!(self.artist_pages.get(id), Some(Load::Ready(_) | Load::Loading)) {
+            return;
+        }
+        self.artist_pages.insert(id.to_string(), Load::Loading);
+        bound(&mut self.artist_pages, id);
+        let key = id.to_string();
+        let id = id.to_string();
+        self.fetch(
+            move |c| {
+                let mut artist = c.artist(&id)?;
+                artist.albums.sort_by(|a, b| b.year.cmp(&a.year));
+                let mut top = c.top_songs(&artist.name, 10).unwrap_or_default();
+                let top_is_popular = !top.is_empty();
+                if top.is_empty() {
+                    // No play data from outside: the most played of their own songs instead.
+                    for album in artist.albums.iter().take(6) {
+                        top.extend(c.album(&album.id).map(|a| a.songs).unwrap_or_default());
+                    }
+                    top.sort_by(|a, b| b.play_count.cmp(&a.play_count).then(b.year.cmp(&a.year)));
+                    top.truncate(20);
+                }
+                let info = c.artist_info(&id).unwrap_or_default();
+                Ok(ArtistPage { artist, top, top_is_popular, info })
+            },
+            move |s, r| {
+                s.artist_pages.insert(key, r.map_or_else(Load::Failed, Load::Ready));
+            },
+        );
+    }
+
+    pub fn load_playlist(&mut self, id: &str, refresh: bool) {
+        if !refresh && matches!(self.playlist_pages.get(id), Some(Load::Ready(_) | Load::Loading)) {
+            return;
+        }
+        if !self.playlist_pages.contains_key(id) {
+            self.playlist_pages.insert(id.to_string(), Load::Loading);
+        }
+        bound(&mut self.playlist_pages, id);
+        let key = id.to_string();
+        let id = id.to_string();
+        self.fetch(move |c| c.playlist(&id), move |s, r| {
+            s.playlist_pages.insert(key, r.map_or_else(Load::Failed, Load::Ready));
+        });
+    }
+
+    pub fn load_playlists(&mut self) {
+        if self.playlists.is_idle() {
+            self.playlists = Load::Loading;
+        }
+        self.fetch(|c| c.playlists(), |s, r| {
+            if let Ok(mut lists) = r {
+                lists.sort_by_key(|p| p.name.to_lowercase());
+                s.playlists = Load::Ready(lists);
+            } else if let Err(e) = r {
+                s.playlists = Load::Failed(e);
+            }
+        });
+    }
+
+    pub fn refresh(&mut self) {
+        match self.route.clone() {
+            Route::Home => self.load_home(true),
+            Route::Albums => {
+                self.albums = super::Paged { generation: self.albums.generation + 1, ..Default::default() };
+                self.load_more_albums();
+            }
+            Route::Songs => {
+                self.songs = Default::default();
+                self.load_more_songs();
+            }
+            Route::Artists => {
+                self.artists = Load::Idle;
+                self.load_route();
+            }
+            Route::Favorites => self.load_favorites(),
+            Route::Album(id) => {
+                self.album_pages.remove(&id);
+                self.load_album(&id);
+            }
+            Route::Artist(id) => {
+                self.artist_pages.remove(&id);
+                self.load_artist(&id);
+            }
+            Route::Playlist(id) => self.load_playlist(&id, true),
+            Route::Genre(g) => {
+                self.genre_pages.remove(&g);
+                self.load_route();
+            }
+            Route::Genres => {
+                self.genres = Load::Idle;
+                self.load_route();
+            }
+            Route::Search | Route::Settings => {}
+        }
+        self.load_playlists();
+    }
+
+    /// Stars or unstars; the change shows at once and rolls back if the server refuses.
+    pub fn toggle_star(&mut self, kind: StarKind, id: &str, current: bool) {
+        let want = !current;
+        self.starred.insert(id.to_string(), want);
+        let (key, id) = (id.to_string(), id.to_string());
+        self.fetch(move |c| c.set_starred(kind, &id, want), move |s, r| match r {
+            Ok(()) => {
+                s.home.starred = Load::Idle;
+                if matches!(s.favorites, Load::Ready(_)) {
+                    s.load_favorites();
+                }
+            }
+            Err(e) => {
+                s.starred.insert(key, current);
+                s.toast(format!("Couldn't update favorites: {e}"));
+            }
+        });
+    }
+
+    pub fn set_rating(&mut self, id: &str, rating: u8) {
+        let before = self.ratings.get(id).copied();
+        self.ratings.insert(id.to_string(), rating);
+        let (key, id) = (id.to_string(), id.to_string());
+        self.fetch(move |c| c.set_rating(&id, rating), move |s, r| {
+            if let Err(e) = r {
+                match before {
+                    Some(b) => s.ratings.insert(key, b),
+                    None => s.ratings.remove(&key),
+                };
+                s.toast(format!("Couldn't rate: {e}"));
+            }
+        });
+    }
+
+    pub fn add_to_playlist(&mut self, playlist: &str, songs: Vec<Song>) {
+        let name = self.playlists.ready().and_then(|l| l.iter().find(|p| p.id == playlist)).map(|p| p.name.clone()).unwrap_or_default();
+        let n = songs.len();
+        let ids: Vec<String> = songs.into_iter().map(|s| s.id).collect();
+        let id = playlist.to_string();
+        self.fetch(move |c| c.add_to_playlist(&id, &ids), move |s, r| match r {
+            Ok(()) => {
+                s.toast(if n == 1 { format!("Added to {name}") } else { format!("Added {n} songs to {name}") });
+                s.load_playlists();
+                if let Some(pid) = s.playlist_pages.keys().find(|k| s.playlists.ready().is_some_and(|l| l.iter().any(|p| &p.id == *k && p.name == name))).cloned() {
+                    s.load_playlist(&pid, true);
+                }
+            }
+            Err(e) => s.toast(format!("Couldn't add to {name}: {e}")),
+        });
+    }
+
+    pub fn new_playlist(&mut self, songs: Vec<Song>) {
+        let base = "New Playlist";
+        let taken: Vec<String> = self.playlists.ready().map(|l| l.iter().map(|p| p.name.clone()).collect()).unwrap_or_default();
+        let name = (1..).map(|i| if i == 1 { base.to_string() } else { format!("{base} {i}") }).find(|n| !taken.contains(n)).unwrap_or_default();
+        let ids: Vec<String> = songs.into_iter().map(|s| s.id).collect();
+        self.fetch(move |c| c.create_playlist(&name, &ids), |s, r| match r {
+            Ok(p) => {
+                s.load_playlists();
+                let id = p.id.clone();
+                s.renaming = Some((id.clone(), rune::TextEdit::new(&p.name)));
+                if let Some(e) = s.renaming.as_mut() {
+                    e.1.focused = true;
+                }
+                s.navigate(Route::Playlist(id));
+            }
+            Err(e) => s.toast(format!("Couldn't create the playlist: {e}")),
+        });
+    }
+
+    pub fn commit_rename(&mut self) {
+        let Some((id, edit)) = self.renaming.take() else { return };
+        let name = edit.text.trim().to_string();
+        if name.is_empty() {
+            return;
+        }
+        if let Some(Load::Ready(p)) = self.playlist_pages.get_mut(&id) {
+            p.name = name.clone();
+        }
+        if let Load::Ready(list) = &mut self.playlists
+            && let Some(p) = list.iter_mut().find(|p| p.id == id) {
+                p.name = name.clone();
+            }
+        self.fetch(move |c| c.rename_playlist(&id, &name), |s, r| {
+            if let Err(e) = r {
+                s.toast(format!("Couldn't rename: {e}"));
+            }
+            s.load_playlists();
+        });
+    }
+
+    pub fn delete_playlist(&mut self, id: &str) {
+        let key = id.to_string();
+        let id = id.to_string();
+        self.fetch(move |c| c.delete_playlist(&id), move |s, r| match r {
+            Ok(()) => {
+                s.playlist_pages.remove(&key);
+                if s.route == Route::Playlist(key.clone()) {
+                    s.route = Route::Home;
+                    s.back.retain(|r| *r != Route::Playlist(key.clone()));
+                }
+                s.toast("Playlist deleted");
+                s.load_playlists();
+            }
+            Err(e) => s.toast(format!("Couldn't delete the playlist: {e}")),
+        });
+    }
+
+    pub fn remove_from_playlist(&mut self, playlist: &str, index: usize) {
+        if let Some(Load::Ready(p)) = self.playlist_pages.get_mut(playlist)
+            && index < p.songs.len() {
+                p.songs.remove(index);
+            }
+        let id = playlist.to_string();
+        let key = id.clone();
+        self.fetch(move |c| c.remove_from_playlist(&id, &[index]), move |s, r| {
+            if let Err(e) = r {
+                s.toast(format!("Couldn't remove: {e}"));
+            }
+            s.load_playlist(&key, true);
+            s.load_playlists();
+        });
+    }
+
+    pub fn start_scan(&mut self) {
+        self.scan = Some("Scanning…".into());
+        self.fetch(|c| c.start_scan(), |s, r| match r {
+            Ok(_) => s.poll_scan(),
+            Err(e) => {
+                s.scan = None;
+                s.toast(format!("Couldn't start a scan: {e}"));
+            }
+        });
+    }
+
+    fn poll_scan(&mut self) {
+        self.fetch(
+            |c| {
+                std::thread::sleep(std::time::Duration::from_millis(1500));
+                c.scan_status()
+            },
+            |s, r| match r {
+                Ok(st) if st.scanning => {
+                    s.scan = Some(format!("Scanning… {} files", st.count));
+                    s.poll_scan();
+                }
+                Ok(st) => {
+                    s.scan = None;
+                    s.toast(format!("Library scanned: {} files", st.count));
+                    s.refresh();
+                }
+                Err(e) => {
+                    s.scan = None;
+                    s.toast(format!("Scan status: {e}"));
+                }
+            },
+        );
+    }
+
+    /// The search field changed: ask again, debounced, newest answer wins.
+    pub fn search_changed(&mut self) {
+        let q = self.search.text.trim().to_string();
+        if q == self.search_query {
+            return;
+        }
+        self.search_query = q.clone();
+        if q.is_empty() {
+            self.search_results.cancel();
+            self.found = None;
+            if self.route == Route::Search {
+                self.go_back();
+            }
+            return;
+        }
+        if self.route != Route::Search {
+            self.navigate(Route::Search);
+        }
+        let Some(client) = self.client.clone() else { return };
+        if self.sync {
+            self.found = client.search(&q, 8, 18, 40).ok();
+            return;
+        }
+        self.search_results.request(q, move |q| client.search(&q, 8, 18, 40).map_err(|e| e.to_string()));
+    }
+
+    pub fn load_lyrics(&mut self, song_id: &str) {
+        if self.lyrics.contains_key(song_id) {
+            return;
+        }
+        self.lyrics.insert(song_id.to_string(), Load::Loading);
+        let (key, id) = (song_id.to_string(), song_id.to_string());
+        self.fetch(move |c| c.lyrics(&id), move |s, r| {
+            s.lyrics.insert(key, Load::Ready(r.ok().flatten()));
+        });
+    }
+}

@@ -1,0 +1,598 @@
+//! Playing the queue: the engine, gapless preloads, radio, scrobbles and the system controls.
+
+use super::App;
+use crate::audio::{Event, TrackRequest};
+use crate::config::ReplayGainMode;
+use crate::media::NowPlaying;
+use crate::queue::Repeat;
+use crate::subsonic::{Client, Song};
+
+/// The bar's height in the player and in Now Playing.
+pub const BAR_H: f32 = 4.0;
+pub const BIG_BAR_H: f32 = 5.0;
+
+/// A song counts as listened after half of it, or four minutes.
+fn scrobble_after(duration: f64) -> f64 {
+    (duration / 2.0).clamp(1.0, 240.0)
+}
+
+impl App {
+    fn request(&mut self, item_id: u64, song: &Song) -> Option<TrackRequest> {
+        let client = self.client.as_ref()?;
+        self.player.next_play += 1;
+        let token = self.player.next_play;
+        self.player.plays.insert(token, item_id);
+        if self.player.plays.len() > 64 {
+            let keep = token.saturating_sub(32);
+            self.player.plays.retain(|t, _| *t >= keep);
+        }
+        Some(TrackRequest {
+            token,
+            url: client.stream_url(&song.id),
+            fallback_url: Some(client.transcode_url(&song.id, "mp3", 320)),
+            ext: song.suffix.clone(),
+            gain: self.replay_gain(song),
+            duration: song.duration as f64,
+        })
+    }
+
+    fn replay_gain(&self, song: &Song) -> f32 {
+        let rg = &song.replay_gain;
+        let (gain, peak) = match self.settings.replay_gain {
+            ReplayGainMode::Off => return 1.0,
+            ReplayGainMode::Track => (rg.track_gain.or(rg.album_gain), rg.track_peak.or(rg.album_peak)),
+            ReplayGainMode::Album => (rg.album_gain.or(rg.track_gain), rg.album_peak.or(rg.track_peak)),
+        };
+        let g = gain.map_or(1.0, |db| 10f32.powf(db / 20.0));
+        // Never louder than the peak allows.
+        match peak.filter(|p| *p > 0.0) {
+            Some(p) => g.min(1.0 / p),
+            None => g.min(1.0),
+        }
+    }
+
+    /// The slider position as a gain: a cubic curve, close to how loudness is heard.
+    pub fn apply_gain(&mut self) {
+        let v = if self.player.muted { 0.0 } else { self.player.volume };
+        self.engine.set_gain(v * v * v);
+    }
+
+    pub fn set_volume(&mut self, v: f32, save: bool) {
+        self.player.volume = v.clamp(0.0, 1.0);
+        self.player.muted = false;
+        self.apply_gain();
+        if save {
+            self.settings.volume = self.player.volume;
+            self.settings.muted = false;
+            self.save_settings();
+        }
+    }
+
+    pub fn toggle_mute(&mut self) {
+        self.player.muted = !self.player.muted;
+        self.apply_gain();
+        self.settings.muted = self.player.muted;
+        self.save_settings();
+    }
+
+    /// Plays `songs` from `start`, as a new queue.
+    pub fn play_songs(&mut self, songs: Vec<Song>, start: usize, source: impl Into<String>, shuffle: bool) {
+        if songs.is_empty() {
+            return;
+        }
+        let start = if shuffle && start == 0 { (self.clock_seed() as usize) % songs.len() } else { start };
+        self.queue.set(songs, start, source, shuffle);
+        self.play_current(0.0, true);
+        self.queue_changed();
+    }
+
+    fn clock_seed(&self) -> u64 {
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(7, |d| d.subsec_nanos() as u64)
+    }
+
+    pub fn play_next(&mut self, songs: Vec<Song>) {
+        let n = songs.len();
+        let was_empty = self.queue.is_empty();
+        self.queue.play_next(songs);
+        if was_empty {
+            self.play_current(0.0, true);
+        } else {
+            self.preload_next();
+        }
+        self.toast(if n == 1 { "Playing next".to_string() } else { format!("{n} songs playing next") });
+        self.queue_changed();
+    }
+
+    pub fn add_to_queue(&mut self, songs: Vec<Song>) {
+        let n = songs.len();
+        let was_empty = self.queue.is_empty();
+        self.queue.append(songs);
+        if was_empty {
+            self.play_current(0.0, true);
+        } else {
+            self.preload_next();
+        }
+        self.toast(if n == 1 { "Added to queue".to_string() } else { format!("Added {n} songs to queue") });
+        self.queue_changed();
+    }
+
+    /// Plays the queue entry at `index`.
+    pub fn play_index(&mut self, index: usize) {
+        if index < self.queue.len() {
+            self.queue.current = Some(index);
+            self.play_current(0.0, true);
+            self.queue_changed();
+        }
+    }
+
+    /// Loads the current entry at `at` seconds, playing or paused.
+    pub fn play_current(&mut self, at: f64, play: bool) {
+        let Some(item) = self.queue.current_item().cloned() else {
+            self.engine.stop();
+            return;
+        };
+        let Some(req) = self.request(item.id, &item.song) else { return };
+        self.player.loading = true;
+        self.player.scrobbled = false;
+        self.player.position = at;
+        self.player.status.playing = play;
+        self.player.status.position = at;
+        self.player.status.duration = item.song.duration as f64;
+        self.player.elapsed.set(fmt_time(at));
+        self.restart_bars(at, item.song.duration as f64, false);
+        self.engine.load(req, at, play);
+        self.preload_next();
+        self.lyrics_for_current();
+    }
+
+    /// A resumed queue: ready at its saved place, not playing.
+    pub fn cue_current(&mut self, at: f64) {
+        self.play_current(at, false);
+    }
+
+    fn preload_next(&mut self) {
+        let next = self.queue.next_index().and_then(|i| self.queue.items().get(i).cloned());
+        let req = next.and_then(|item| self.request(item.id, &item.song));
+        self.engine.preload(req);
+    }
+
+    pub fn toggle_play(&mut self) {
+        if self.player.status.playing { self.pause() } else { self.resume() }
+    }
+
+    pub fn pause(&mut self) {
+        self.engine.pause();
+        self.player.status.playing = false;
+        let (pos, dur) = (self.player.position, self.player.status.duration);
+        self.restart_bars(pos, dur, false);
+        self.update_media();
+    }
+
+    pub fn resume(&mut self) {
+        if self.queue.current_item().is_none() {
+            return;
+        }
+        if self.player.status.token.is_none() || self.player.status.error.is_some() {
+            // Nothing loaded (the queue ended, or a song failed): start over here.
+            let at = if self.player.position + 1.0 >= self.player.status.duration { 0.0 } else { self.player.position };
+            self.play_current(at, true);
+            return;
+        }
+        self.engine.play();
+        self.player.status.playing = true;
+        let (pos, dur) = (self.player.position, self.player.status.duration);
+        self.restart_bars(pos, dur, true);
+        self.update_media();
+    }
+
+    pub fn next(&mut self) {
+        match self.queue.skip_index() {
+            Some(i) => {
+                self.queue.current = Some(i);
+                self.play_current(0.0, true);
+                self.queue_changed();
+            }
+            None if self.queue.radio_seed.is_some() => self.extend_radio(true),
+            None => {}
+        }
+    }
+
+    /// Back to the start of the song, or to the one before when near its start.
+    pub fn previous(&mut self) {
+        if self.player.position > 4.0 {
+            self.seek_to(0.0);
+            return;
+        }
+        if let Some(i) = self.queue.prev_index() {
+            self.queue.current = Some(i);
+            self.play_current(0.0, true);
+            self.queue_changed();
+        } else {
+            self.seek_to(0.0);
+        }
+    }
+
+    pub fn seek_to(&mut self, secs: f64) {
+        let dur = self.player.status.duration;
+        let secs = secs.clamp(0.0, (dur - 0.25).max(0.0));
+        if self.player.status.token.is_none() {
+            self.play_current(secs, false);
+            return;
+        }
+        self.engine.seek(secs);
+        self.player.position = secs;
+        self.player.status.position = secs;
+        self.player.elapsed.set(fmt_time(secs));
+        let playing = self.player.status.playing;
+        self.restart_bars(secs, dur, playing);
+        self.update_media();
+    }
+
+    pub fn toggle_shuffle(&mut self) {
+        self.queue.toggle_shuffle();
+        self.preload_next();
+        self.queue_changed();
+    }
+
+    pub fn cycle_repeat(&mut self) {
+        self.queue.repeat = self.queue.repeat.next();
+        self.preload_next();
+    }
+
+    /// Moves a queued entry to right after what plays.
+    pub fn move_up_next(&mut self, id: u64) {
+        let to = self.queue.current.map_or(0, |c| c + 1);
+        let from = self.queue.index_of(id);
+        if from.is_none() || Some(id) == self.queue.current_item().map(|i| i.id) {
+            return;
+        }
+        let to = if from.is_some_and(|f| f < to) { to - 1 } else { to };
+        self.queue.move_to(id, to);
+        self.preload_next();
+        self.queue_changed();
+    }
+
+    pub fn remove_from_queue(&mut self, id: u64) {
+        let was_current = self.queue.current_item().map(|i| i.id) == Some(id);
+        self.queue.remove(id);
+        if was_current {
+            if self.queue.current_item().is_some() {
+                let playing = self.player.status.playing;
+                self.play_current(0.0, playing);
+            } else {
+                self.engine.stop();
+                self.player.status = Default::default();
+            }
+        } else {
+            self.preload_next();
+        }
+        self.queue_changed();
+    }
+
+    pub fn clear_queue(&mut self) {
+        self.queue.clear_upcoming();
+        self.preload_next();
+        self.queue_changed();
+    }
+
+    /// Plays songs like `seed`: the server's similar songs, else the artist's and the genre's.
+    pub fn start_radio(&mut self, seed: Song) {
+        let title = seed.title.clone();
+        self.toast(format!("Starting radio from {title}"));
+        let s0 = seed.clone();
+        self.fetch(move |c| radio_songs(c, &s0, 60), move |s, r| match r {
+            Ok(mut songs) => {
+                songs.retain(|x| x.id != seed.id);
+                songs.insert(0, seed.clone());
+                s.play_songs(songs, 0, format!("Radio · {title}"), false);
+                s.queue.radio_seed = Some(seed);
+            }
+            Err(e) => s.toast(format!("Couldn't start the radio: {e}")),
+        });
+    }
+
+    /// Radio from an artist: their top songs mixed with similar ones.
+    pub fn artist_radio(&mut self, artist_id: &str, name: &str) {
+        let (id, name) = (artist_id.to_string(), name.to_string());
+        let label = format!("Radio · {name}");
+        self.fetch(
+            move |c| {
+                let mut songs = c.similar_songs(&id, 60).unwrap_or_default();
+                if songs.len() < 10 {
+                    songs.extend(c.top_songs(&name, 20).unwrap_or_default());
+                    let artist = c.artist(&id)?;
+                    for album in artist.albums.iter().take(6) {
+                        songs.extend(c.album(&album.id).map(|a| a.songs).unwrap_or_default());
+                    }
+                }
+                Ok(songs)
+            },
+            move |s, r| match r {
+                Ok(mut songs) if !songs.is_empty() => {
+                    dedupe(&mut songs);
+                    let seed = songs[0].clone();
+                    s.play_songs(songs, 0, label, true);
+                    s.queue.radio_seed = Some(seed);
+                }
+                Ok(_) => s.toast("Nothing found for this radio"),
+                Err(e) => s.toast(format!("Couldn't start the radio: {e}")),
+            },
+        );
+    }
+
+    /// The radio is running out: add more songs like the seed.
+    fn extend_radio(&mut self, play_when_done: bool) {
+        let Some(seed) = self.queue.radio_seed.clone() else { return };
+        let last = self.queue.items().last().map(|i| i.song.clone()).unwrap_or(seed);
+        self.fetch(move |c| radio_songs(c, &last, 40), move |s, r| {
+            if let Ok(mut songs) = r {
+                let have: std::collections::HashSet<String> = s.queue.items().iter().map(|i| i.song.id.clone()).collect();
+                songs.retain(|x| !have.contains(&x.id));
+                if songs.is_empty() {
+                    return;
+                }
+                let at_end = s.queue.next_index().is_none();
+                s.queue.append(songs);
+                if play_when_done && at_end {
+                    s.next();
+                } else {
+                    s.preload_next();
+                }
+                s.queue_changed();
+            }
+        });
+    }
+
+    pub(super) fn on_engine(&mut self, e: Event) {
+        match e {
+            Event::Started { token } => {
+                self.player.loading = false;
+                self.player.failures = 0;
+                self.player.status.error = None;
+                self.player.status.token = Some(token);
+                if let Some(index) = self.player.plays.get(&token).and_then(|id| self.queue.index_of(*id)) {
+                    let moved = self.queue.current != Some(index);
+                    self.queue.current = Some(index);
+                    if moved {
+                        self.queue.revision += 1;
+                        self.queue_changed();
+                        self.lyrics_for_current();
+                    }
+                }
+                self.player.scrobbled = false;
+                let st = self.engine.status();
+                let at = if st.token == Some(token) { st.position } else { 0.0 };
+                self.player.position = at;
+                self.player.status = st;
+                self.player.status.token = Some(token);
+                let dur = self.queue.current_item().map_or(self.player.status.duration, |i| {
+                    if self.player.status.duration > 0.0 { self.player.status.duration } else { i.song.duration as f64 }
+                });
+                self.player.status.duration = dur;
+                let playing = self.player.status.playing;
+                self.player.elapsed.set(fmt_time(at));
+                self.restart_bars(at, dur, playing);
+                self.preload_next();
+                if self.queue.radio_seed.is_some() && self.queue.upcoming().len() < 5 {
+                    self.extend_radio(false);
+                }
+                if let (Some(item), true) = (self.queue.current_item().cloned(), self.settings.scrobble) {
+                    let id = item.song.id.clone();
+                    self.fire("Now playing", move |c| c.scrobble(&id, false, None));
+                }
+                self.update_media();
+            }
+            Event::Second { token, position } => {
+                // The time label and the bar move without the view; only what else changes asks.
+                self.quiet = true;
+                if self.player.status.token != Some(token) {
+                    return;
+                }
+                self.player.position = position;
+                self.player.elapsed.set(fmt_time(position));
+                // Follow the audio clock, which the app's clock drifts from slowly.
+                if self.player.anchor.playing {
+                    self.player.anchor.pos = position;
+                    self.player.anchor.at = self.clock;
+                }
+                // A fresh status every second keeps the format, device and buffer readouts true.
+                let st = self.engine.status();
+                if st.token == Some(token) {
+                    let changed = st.output_rate != self.player.status.output_rate || st.resampling != self.player.status.resampling || st.device != self.player.status.device;
+                    let duration = if st.duration > 0.0 { st.duration } else { self.player.status.duration };
+                    self.player.status = crate::audio::Status { duration, ..st };
+                    if changed {
+                        self.queue.revision += 1;
+                        self.quiet = false;
+                    }
+                }
+                if self.now_playing && self.show_lyrics {
+                    let line = self.current_lyric_line();
+                    if line != self.lyric_line {
+                        self.lyric_line = line;
+                        self.quiet = false;
+                    }
+                }
+                let dur = self.player.status.duration;
+                if !self.player.scrobbled && self.settings.scrobble && position >= scrobble_after(dur) {
+                    self.player.scrobbled = true;
+                    if let Some(item) = self.queue.current_item() {
+                        let id = item.song.id.clone();
+                        let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
+                        self.fire("Scrobble", move |c| c.scrobble(&id, true, Some(at)));
+                    }
+                }
+                if (position as u64).is_multiple_of(15) {
+                    self.update_media();
+                }
+            }
+            Event::Ended { .. } => {
+                // Songs added after the engine reached the end: carry on with them.
+                if let Some(i) = self.queue.next_index().filter(|i| Some(*i) != self.queue.current) {
+                    self.queue.current = Some(i);
+                    self.play_current(0.0, true);
+                    self.queue_changed();
+                    return;
+                }
+                self.player.status.playing = false;
+                self.player.status.token = None;
+                self.player.position = self.player.status.duration;
+                let dur = self.player.status.duration;
+                self.restart_bars(dur, dur, false);
+                if self.queue.radio_seed.is_some() {
+                    self.extend_radio(true);
+                }
+                self.update_media();
+            }
+            Event::Failed { token, message } => {
+                if !self.player.plays.contains_key(&token) {
+                    return;
+                }
+                let title = self.queue.current_item().map(|i| i.song.title.clone()).unwrap_or_default();
+                self.player.loading = false;
+                self.player.status.error = Some(message.clone());
+                self.player.status.token = None;
+                self.toast(format!("Couldn't play {title}: {message}"));
+                self.player.failures += 1;
+                // Move on, unless song after song fails (the server is gone).
+                if self.player.failures < 3 && self.queue.skip_index().is_some_and(|i| Some(i) != self.queue.current) {
+                    self.next();
+                } else {
+                    self.player.status.playing = false;
+                }
+            }
+        }
+    }
+
+    pub fn restart_bars(&mut self, pos: f64, dur: f64, playing: bool) {
+        self.player.anchor = super::Anchor { pos, at: self.clock, dur, playing };
+        self.paint_bars();
+    }
+
+    /// Moves the bars to where the song is now.
+    pub fn paint_bars(&self) {
+        let a = self.player.anchor;
+        let pos = if a.playing { a.pos + (self.clock - a.at).max(0.0) } else { a.pos };
+        let frac = if a.dur > 0.0 { (pos / a.dur) as f32 } else { 0.0 };
+        self.player.bar.show(frac);
+        self.player.big_bar.show(frac);
+    }
+
+    /// The synced lyric line at the current position.
+    pub fn current_lyric_line(&self) -> Option<usize> {
+        let item = self.queue.current_item()?;
+        let lyrics = self.lyrics.get(&item.song.id)?.ready()?.as_ref()?;
+        if !lyrics.synced {
+            return None;
+        }
+        let ms = (self.player.position * 1000.0) as u64;
+        lyrics.line.iter().rposition(|l| l.start.is_some_and(|st| st <= ms))
+    }
+
+    fn lyrics_for_current(&mut self) {
+        if self.show_lyrics
+            && let Some(id) = self.queue.current_item().map(|i| i.song.id.clone()) {
+                self.load_lyrics(&id);
+            }
+    }
+
+    pub fn update_media(&mut self) {
+        let Some(item) = self.queue.current_item() else { return };
+        let song = &item.song;
+        let cover = self.art.disk_path(&song.cover_art, 512).or_else(|| self.art.disk_path(&song.cover_art, 320));
+        let np = NowPlaying { title: &song.title, artist: song.artist_line(), album: &song.album, cover, duration: song.duration as f64 };
+        let playing = self.player.status.playing;
+        let pos = self.player.position;
+        if let Some(m) = self.media.as_mut() {
+            m.set_now_playing(&np);
+            m.set_playback(Some(playing), pos);
+        }
+    }
+
+    /// Saves the queue to the server a moment after it settles, so other devices can resume it.
+    pub fn queue_changed(&mut self) {
+        if self.settings.sync_queue {
+            self.queue_dirty_at = Some(self.clock + 4.0);
+        }
+    }
+
+    /// At quit: saves the queue and waits for it, at most a moment.
+    pub fn sync_queue_blocking(&mut self) {
+        if !self.settings.sync_queue {
+            return;
+        }
+        let Some(client) = self.client.clone() else { return };
+        let ids: Vec<String> = self.queue.items().iter().take(1000).map(|i| i.song.id.clone()).collect();
+        if ids.is_empty() {
+            return;
+        }
+        let current = self.queue.current_item().map(|i| i.song.id.clone());
+        let pos = (self.player.position * 1000.0) as u64;
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = client.save_play_queue(&ids, current.as_deref(), pos);
+            let _ = tx.send(());
+        });
+        let _ = rx.recv_timeout(std::time::Duration::from_millis(1500));
+    }
+
+    pub fn sync_queue_now(&mut self) {
+        let ids: Vec<String> = self.queue.items().iter().take(1000).map(|i| i.song.id.clone()).collect();
+        let current = self.queue.current_item().map(|i| i.song.id.clone());
+        let pos = (self.player.position * 1000.0) as u64;
+        if ids.is_empty() {
+            return;
+        }
+        self.fetch(move |c| c.save_play_queue(&ids, current.as_deref(), pos), |_, _| {});
+    }
+}
+
+fn dedupe(songs: &mut Vec<Song>) {
+    let mut seen = std::collections::HashSet::new();
+    songs.retain(|s| seen.insert(s.id.clone()));
+}
+
+/// Songs like `seed`, from the server's agents, topped up from the artist and the genre.
+fn radio_songs(c: &Client, seed: &Song, n: u32) -> crate::subsonic::Result<Vec<Song>> {
+    let mut songs = c.similar_songs(&seed.id, n).unwrap_or_default();
+    if songs.len() < (n / 2) as usize && !seed.artist_id.is_empty() {
+        songs.extend(c.similar_songs(&seed.artist_id, n).unwrap_or_default());
+    }
+    if songs.len() < (n / 2) as usize && !seed.genre.is_empty() {
+        songs.extend(c.random_songs(n, Some(&seed.genre))?);
+    }
+    if songs.len() < (n / 4) as usize {
+        songs.extend(c.random_songs(n, None)?);
+    }
+    dedupe(&mut songs);
+    // Not the same artist back to back, where there's a choice.
+    let mut out: Vec<Song> = Vec::with_capacity(songs.len());
+    let mut held: Vec<Song> = Vec::new();
+    for s in songs {
+        if out.last().is_some_and(|l: &Song| l.artist_id == s.artist_id && !s.artist_id.is_empty()) {
+            held.push(s);
+        } else {
+            out.push(s);
+            if let Some(p) = held.iter().position(|h| out.last().is_some_and(|l| l.artist_id != h.artist_id)) {
+                out.push(held.remove(p));
+            }
+        }
+    }
+    out.extend(held);
+    Ok(out)
+}
+
+pub fn fmt_time(secs: f64) -> String {
+    let s = secs.max(0.0) as u64;
+    if s >= 3600 { format!("{}:{:02}:{:02}", s / 3600, (s / 60) % 60, s % 60) } else { format!("{}:{:02}", s / 60, s % 60) }
+}
+
+impl Repeat {
+    pub fn label(self) -> &'static str {
+        match self {
+            Repeat::Off => "Repeat off",
+            Repeat::All => "Repeat all",
+            Repeat::One => "Repeat one",
+        }
+    }
+}
