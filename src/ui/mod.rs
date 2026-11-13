@@ -5,6 +5,7 @@ pub mod icons;
 pub mod pages;
 pub mod player;
 pub mod settings;
+pub mod stats;
 pub mod theme;
 pub mod widgets;
 
@@ -54,7 +55,7 @@ fn field(key: &str, label: &str, edit: &rune::TextEdit, placeholder: &str, t: &T
         .gap(6.0)
         .child(text(label.to_string()).font(ty::SMALL_STRONG).color(t.text2))
         .child(
-            row().w_full().h(38.0).px(12.0).center_y().radius(9.0).fill(t.field).border(1.0, t.line).child(
+            row().w_full().h(38.0).px(12.0).center_y().radius(9.0).fill(t.field).border(1.0, t.line).focus_within_ring(2.0, 0.0, t.accent).child(
                 text_input(edit, ty::BODY)
                     .key(key)
                     .single_line()
@@ -143,6 +144,7 @@ fn sidebar(s: &App, cx: &mut Cx<App>, t: &Theme) -> El {
         .center_y()
         .radius(9.0)
         .fill(t.field)
+        .focus_within_ring(2.0, 0.0, t.accent)
         .child(icon(&widgets_icons::SEARCH, 14.0).color(t.text3))
         .child(
             text_input(&s.search, ty::BODY)
@@ -161,7 +163,8 @@ fn sidebar(s: &App, cx: &mut Cx<App>, t: &Theme) -> El {
         .child(nav_item(s, "nav-artists", "Artists", &icons::ARTIST, Route::Artists, t))
         .child(nav_item(s, "nav-songs", "Songs", &icons::SONGS, Route::Songs, t))
         .child(nav_item(s, "nav-genres", "Genres", &icons::GENRES, Route::Genres, t))
-        .child(nav_item(s, "nav-favorites", "Favorites", &icons::HEART, Route::Favorites, t));
+        .child(nav_item(s, "nav-favorites", "Favorites", &icons::HEART, Route::Favorites, t))
+        .child(nav_item(s, "nav-stats", "Statistics", &icons::CHART, Route::Stats, t));
     nav = nav.child(
         row()
             .mt(22.0)
@@ -264,6 +267,7 @@ fn page(s: &App, t: &Theme, w: f32) -> El {
         Route::Playlist(id) => detail::playlist(s, id, t, w),
         Route::Genre(g) => detail::genre(s, g, t, w),
         Route::Settings => settings::view(s, t, w),
+        Route::Stats => stats::view(s, t, w),
     }
 }
 

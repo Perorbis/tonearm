@@ -137,6 +137,32 @@ pub static REFRESH: Icon = Icon {
     view: 24.0,
     body: r#"<path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" fill="none"/><path d="M19.6 4.5v4.3h-4.3" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" fill="none"/>"#,
 };
+pub static QUEUE_FIRST: Icon = Icon {
+    name: "queue-first",
+    view: 24.0,
+    body: concat!(
+        r#"<path d="M11 6h9M4 12h16M4 18h16" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" fill="none"/>"#,
+        r#"<path d="M4 3.6v4.8c0 .4.5.7.8.4l3.4-2.4a.5.5 0 0 0 0-.8L4.8 3.2c-.3-.3-.8 0-.8.4Z" fill="currentColor"/>"#
+    ),
+};
+pub static QUEUE_LAST: Icon = Icon {
+    name: "queue-last",
+    view: 24.0,
+    body: concat!(
+        r#"<path d="M4 6h16M4 12h16M4 18h9" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" fill="none"/>"#,
+        r#"<path d="M15.8 15.6v4.8c0 .4.5.7.8.4l3.4-2.4a.5.5 0 0 0 0-.8l-3.4-2.4c-.3-.3-.8 0-.8.4Z" fill="currentColor"/>"#
+    ),
+};
+pub static SORT: Icon = Icon {
+    name: "sort",
+    view: 24.0,
+    body: r#"<path d="M8 4.5v15M4.5 8 8 4.5 11.5 8M16 19.5v-15M12.5 16l3.5 3.5 3.5-3.5" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" fill="none"/>"#,
+};
+pub static CHART: Icon = Icon {
+    name: "chart",
+    view: 24.0,
+    body: r#"<path d="M4.5 19.5h15M7 16v-4M12 16V6.5M17 16v-7" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" fill="none"/>"#,
+};
 pub static CLOCK: Icon = Icon {
     name: "clock",
     view: 24.0,

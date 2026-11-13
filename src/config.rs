@@ -2,6 +2,7 @@
 //! Keychain or the Windows Credential Manager. Only the salted token is stored, never the
 //! password.
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Sender};
 
@@ -27,6 +28,74 @@ pub enum ReplayGainMode {
     Album,
 }
 
+/// How a playlist's songs are shown: the server's order, or sorted. Only the view changes;
+/// the playlist on the server keeps its order.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum SongSort {
+    #[default]
+    Manual,
+    Title,
+    Artist,
+    Album,
+    Duration,
+    Year,
+    Added,
+    Plays,
+    Rating,
+}
+
+impl SongSort {
+    pub const ALL: [SongSort; 9] =
+        [SongSort::Manual, SongSort::Title, SongSort::Artist, SongSort::Album, SongSort::Duration, SongSort::Year, SongSort::Added, SongSort::Plays, SongSort::Rating];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            SongSort::Manual => "manual",
+            SongSort::Title => "title",
+            SongSort::Artist => "artist",
+            SongSort::Album => "album",
+            SongSort::Duration => "duration",
+            SongSort::Year => "year",
+            SongSort::Added => "added",
+            SongSort::Plays => "plays",
+            SongSort::Rating => "rating",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            SongSort::Manual => "Playlist order",
+            SongSort::Title => "Title",
+            SongSort::Artist => "Artist",
+            SongSort::Album => "Album",
+            SongSort::Duration => "Duration",
+            SongSort::Year => "Year",
+            SongSort::Added => "Recently added",
+            SongSort::Plays => "Most played",
+            SongSort::Rating => "Rating",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ListSort {
+    pub by: SongSort,
+    /// Shown back to front.
+    pub reverse: bool,
+}
+
+impl ListSort {
+    pub fn is_manual(&self) -> bool {
+        self.by == SongSort::Manual && !self.reverse
+    }
+}
+
+/// The cover-art memory budgets the settings offer, in MB.
+pub const ART_BUDGETS_MB: [u32; 8] = [40, 100, 200, 400, 1024, 2048, 4096, 8192];
+/// How many songs after the current one may download ahead.
+pub const PREFETCH_COUNTS: [u32; 7] = [1, 2, 3, 5, 10, 20, 50];
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -43,6 +112,14 @@ pub struct Settings {
     pub scrobble: bool,
     pub sync_queue: bool,
     pub show_queue: bool,
+    /// Decoded cover art kept in memory, at most, in MB.
+    pub art_memory_mb: u32,
+    /// Stream songs into memory instead of temporary files on disk.
+    pub stream_memory: bool,
+    /// Songs after the current one to download ahead of time.
+    pub prefetch: u32,
+    /// Each playlist's view order, by playlist id.
+    pub playlist_sort: HashMap<String, ListSort>,
     /// Where no keychain exists (Linux development builds).
     pub token: Option<String>,
     pub salt: Option<String>,
@@ -63,6 +140,10 @@ impl Default for Settings {
             scrobble: true,
             sync_queue: true,
             show_queue: false,
+            art_memory_mb: 40,
+            stream_memory: false,
+            prefetch: 1,
+            playlist_sort: HashMap::new(),
             token: None,
             salt: None,
         }

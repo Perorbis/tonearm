@@ -40,6 +40,8 @@ pub struct Song {
     pub starred: Option<String>,
     pub user_rating: u8,
     pub play_count: u64,
+    /// When the song joined the library (ISO 8601).
+    pub created: String,
     pub replay_gain: ReplayGain,
 }
 
@@ -141,6 +143,25 @@ pub struct Playlist {
     pub changed: String,
     #[serde(rename = "entry")]
     pub songs: Vec<Song>,
+    /// The order the songs show in (indexes into `songs`), when the view sorts them; empty
+    /// for the server's order.
+    #[serde(skip)]
+    pub order: Vec<usize>,
+}
+
+impl Playlist {
+    /// The index in `songs` of the song shown at `shown`.
+    pub fn original_index(&self, shown: usize) -> usize {
+        if self.order.len() == self.songs.len() { self.order.get(shown).copied().unwrap_or(shown) } else { shown }
+    }
+    /// The song shown at `shown`.
+    pub fn shown(&self, shown: usize) -> Option<&Song> {
+        self.songs.get(self.original_index(shown))
+    }
+    /// The songs in the order they show.
+    pub fn shown_songs(&self) -> Vec<Song> {
+        (0..self.songs.len()).filter_map(|i| self.shown(i).cloned()).collect()
+    }
 }
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]

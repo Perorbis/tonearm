@@ -6,7 +6,29 @@ use super::pages::page_header;
 use super::theme::{PAGE_PAD, Theme, ty};
 use super::widgets;
 use crate::app::App;
-use crate::config::{ReplayGainMode, ThemePref};
+use crate::config::{ART_BUDGETS_MB, PREFETCH_COUNTS, ReplayGainMode, ThemePref};
+
+/// "40 MB", "1 GB", "1.5 GB".
+pub fn fmt_mb(mb: u32) -> String {
+    if mb >= 1024 {
+        let gb = mb as f32 / 1024.0;
+        if gb.fract() == 0.0 { format!("{gb:.0} GB") } else { format!("{gb:.1} GB") }
+    } else {
+        format!("{mb} MB")
+    }
+}
+
+/// Bytes as "820 KB", "12.4 MB", "1.2 GB".
+pub fn fmt_bytes(b: u64) -> String {
+    let b = b as f64;
+    if b >= 1024.0 * 1024.0 * 1024.0 {
+        format!("{:.1} GB", b / (1024.0 * 1024.0 * 1024.0))
+    } else if b >= 1024.0 * 1024.0 {
+        format!("{:.1} MB", b / (1024.0 * 1024.0))
+    } else {
+        format!("{:.0} KB", b / 1024.0)
+    }
+}
 
 fn switch(key: &str, on: bool, t: &Theme) -> El {
     el().key(key)
@@ -76,9 +98,11 @@ pub fn view(s: &App, t: &Theme, w: f32) -> El {
     ));
 
     c = c.child(section("PLAYBACK", t));
-    let mut devices: Vec<(String, String)> = vec![("".into(), "System default".into())];
-    devices.extend(s.devices.iter().map(|d| (d.clone(), d.clone())));
-    let current_device = s.settings.device.clone().unwrap_or_default();
+    // Menu ids can't be empty: the system default gets one no device name has.
+    const DEFAULT_DEVICE: &str = "@system-default";
+    let mut devices: Vec<(String, String)> = vec![(DEFAULT_DEVICE.into(), "System default".into())];
+    devices.extend(s.devices.iter().filter(|d| !d.is_empty()).map(|d| (d.clone(), d.clone())));
+    let current_device = s.settings.device.clone().unwrap_or_else(|| DEFAULT_DEVICE.into());
     c = c.child(setting(
         "Output device",
         &if st.output_rate > 0 { format!("Now: {} at {} kHz", st.device, st.output_rate as f32 / 1000.0) } else { "Where sound plays.".to_string() },
@@ -86,7 +110,7 @@ pub fn view(s: &App, t: &Theme, w: f32) -> El {
             .gap(8.0)
             .child(widgets::icon_button("devices-refresh", &super::icons::REFRESH, 14.0, t.text2, t, "Refresh devices").on_press(|s: &mut App| s.devices = crate::audio::output::devices()))
             .child(picker("device-picker", &current_device, t, devices, |s, id| {
-                s.settings.device = (!id.is_empty()).then(|| id.to_string());
+                s.settings.device = (id != DEFAULT_DEVICE).then(|| id.to_string());
                 s.engine.set_device(s.settings.device.clone());
                 s.save_settings();
             })),
@@ -187,10 +211,56 @@ pub fn view(s: &App, t: &Theme, w: f32) -> El {
         }),
         t,
     ));
+
+    c = c.child(section("MEMORY", t));
+    let budget = s.settings.art_memory_mb;
+    let mut budgets: Vec<(String, String)> = ART_BUDGETS_MB.iter().map(|mb| (mb.to_string(), fmt_mb(*mb))).collect();
+    if !ART_BUDGETS_MB.contains(&budget) {
+        budgets.push((budget.to_string(), fmt_mb(budget)));
+    }
     c = c.child(setting(
-        "Memory",
-        &format!("Cover art in memory: {:.1} MB (capped at 40 MB). Songs stream to disk, not to memory.", s.art.memory_bytes() as f32 / 1_048_576.0),
-        el(),
+        "Cover art in memory",
+        &format!("Decoded covers kept for quick drawing: {} of {} used, {} covers.", fmt_bytes(s.art.memory_bytes() as u64), fmt_mb(budget), s.art.entry_count()),
+        picker("art-budget", &budget.to_string(), t, budgets, |s, id| {
+            if let Ok(mb) = id.parse::<u32>() {
+                s.settings.art_memory_mb = mb;
+                s.art.set_budget_mb(mb);
+                s.save_settings();
+            }
+        }),
+        t,
+    ));
+    let mem = s.settings.stream_memory;
+    c = c.child(setting(
+        "Stream songs into memory",
+        &if mem {
+            format!("The playing song and the ones downloading ahead stay in memory, never on disk. Now: {}.", fmt_bytes(crate::audio::source::memory_bytes()))
+        } else {
+            "Off: songs stream into temporary files on disk, so even a 200 MB hi-res file costs almost no memory.".to_string()
+        },
+        switch("stream-memory", mem, t).on_press(|s: &mut App| {
+            s.settings.stream_memory = !s.settings.stream_memory;
+            s.engine.set_memory(s.settings.stream_memory);
+            s.save_settings();
+        }),
+        t,
+    ));
+    let ahead = s.settings.prefetch;
+    let mut counts: Vec<(String, String)> =
+        PREFETCH_COUNTS.iter().map(|n| (n.to_string(), if *n == 1 { "Next song".to_string() } else { format!("Next {n} songs") })).collect();
+    if !PREFETCH_COUNTS.contains(&ahead) {
+        counts.push((ahead.to_string(), format!("Next {ahead} songs")));
+    }
+    c = c.child(setting(
+        "Download ahead",
+        "Once a song has downloaded, the songs after it download too, one at a time, so they start at once and play gaplessly.",
+        picker("prefetch", &ahead.to_string(), t, counts, |s, id| {
+            if let Ok(n) = id.parse::<u32>() {
+                s.settings.prefetch = n.clamp(1, 50);
+                s.save_settings();
+                s.preload_next();
+            }
+        }),
         t,
     ));
     c = c.child(text(format!("Tonearm {} · native, built with Rune", env!("CARGO_PKG_VERSION"))).font(ty::SMALL).color(t.text3).mt(28.0));

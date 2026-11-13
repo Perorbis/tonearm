@@ -6,8 +6,10 @@
 //!   reach the device unchanged.
 //! - **Gapless.** The UI names the next song ahead of time; when the current one ends its first
 //!   sample follows the last one in the same ring, at the same rate.
-//! - **Little memory.** Downloads go to a temporary file, the ring holds ¾ s of audio, and the
-//!   thread sleeps when there's nothing to do.
+//! - **Little memory.** Downloads go to a temporary file (or, when asked, to memory), the ring
+//!   holds ¾ s of audio, and the thread sleeps when there's nothing to do.
+//! - **Ahead of time.** Once the current song has downloaded, the next few (as many as the app
+//!   lines up) download one after another, so skipping to them starts at once.
 
 pub mod convert;
 pub mod decode;
@@ -88,7 +90,8 @@ impl Status {
 
 enum Cmd {
     Load { req: TrackRequest, start: f64, play: bool },
-    Preload(Option<TrackRequest>),
+    Preload(Vec<TrackRequest>),
+    Memory(bool),
     Play,
     Pause,
     Seek(f64),
@@ -133,9 +136,14 @@ impl Engine {
         self.break_wait();
         self.send(Cmd::Load { req, start, play });
     }
-    /// The song to follow the current one gaplessly, or none.
-    pub fn preload(&self, req: Option<TrackRequest>) {
-        self.send(Cmd::Preload(req));
+    /// The songs after the current one: the first follows it gaplessly, the rest download
+    /// ahead of time. Empty for none.
+    pub fn preload(&self, reqs: Vec<TrackRequest>) {
+        self.send(Cmd::Preload(reqs));
+    }
+    /// Stream songs into memory (true) or into temporary files (false), from the next download on.
+    pub fn set_memory(&self, on: bool) {
+        self.send(Cmd::Memory(on));
     }
     pub fn play(&self) {
         self.send(Cmd::Play);
@@ -215,6 +223,12 @@ struct Worker {
     pending_at: usize,
     scratch: Vec<f32>,
     preload: Option<(TrackRequest, Option<(HttpSource, Download)>)>,
+    /// Songs after the preloaded one, downloading ahead of time one after another.
+    ahead: Vec<(TrackRequest, Option<(HttpSource, Download)>)>,
+    /// Prefetches that failed to start, not tried again until the list changes.
+    prefetch_failed: Vec<String>,
+    /// Downloads go to memory instead of temporary files.
+    memory: bool,
     switch: Switch,
     playing: bool,
     gain: f32,
@@ -250,6 +264,9 @@ impl Worker {
             pending_at: 0,
             scratch: Vec::with_capacity(1 << 15),
             preload: None,
+            ahead: Vec::new(),
+            prefetch_failed: Vec::new(),
+            memory: false,
             switch: Switch::None,
             playing: false,
             gain: 1.0,
@@ -317,15 +334,8 @@ impl Worker {
                 self.playing = play;
                 self.start(req, start);
             }
-            Cmd::Preload(req) => {
-                let same = matches!((&self.preload, &req), (Some((a, _)), Some(b)) if a.token == b.token);
-                if !same {
-                    if let Some((_, Some((_, dl)))) = self.preload.take() {
-                        dl.cancel();
-                    }
-                    self.preload = req.map(|r| (r, None));
-                }
-            }
+            Cmd::Preload(reqs) => self.set_preload(reqs),
+            Cmd::Memory(on) => self.memory = on,
             Cmd::Play => {
                 self.playing = true;
                 if let Some(o) = &mut self.output {
@@ -369,18 +379,47 @@ impl Worker {
         }
     }
 
-    /// Opens a song's stream and decoder, reusing the preloaded download when it's that song.
-    fn open(&mut self, req: &TrackRequest) -> Result<(TrackDecoder, Download), String> {
-        let preloaded = match self.preload.take() {
-            Some((r, src)) if r.token == req.token => src,
-            other => {
-                self.preload = other;
-                None
+    /// Where downloads go: the cache folder, or memory (`None`).
+    fn store_dir(&self) -> Option<PathBuf> {
+        (!self.memory).then(|| self.cache_dir.clone())
+    }
+
+    /// Lines up the songs after the current one, keeping downloads already under way (by URL,
+    /// since the app names each play afresh) and stopping those no longer wanted.
+    fn set_preload(&mut self, reqs: Vec<TrackRequest>) {
+        let mut opened: Vec<(String, (HttpSource, Download))> =
+            self.preload.take().into_iter().chain(self.ahead.drain(..)).filter_map(|(r, src)| src.map(|s| (r.url, s))).collect();
+        let mut slots = reqs.into_iter().map(|r| {
+            let src = opened.iter().position(|(u, _)| *u == r.url).map(|i| opened.swap_remove(i).1);
+            (r, src)
+        });
+        self.preload = slots.next();
+        self.ahead = slots.collect();
+        for (_, (_, dl)) in opened {
+            dl.cancel();
+        }
+        self.prefetch_failed.clear();
+    }
+
+    /// The download already under way for `req`: the preloaded song's, or one further ahead
+    /// (the listener skipped to it).
+    fn take_prefetched(&mut self, req: &TrackRequest) -> Option<(HttpSource, Download)> {
+        match self.preload.take() {
+            Some((r, src)) if r.token == req.token => {
+                if src.is_some() {
+                    return src;
+                }
             }
-        };
-        let (src, dl) = match preloaded {
+            other => self.preload = other,
+        }
+        self.preload.iter_mut().chain(self.ahead.iter_mut()).find(|(r, src)| r.url == req.url && src.is_some()).and_then(|(_, src)| src.take())
+    }
+
+    /// Opens a song's stream and decoder, reusing a prefetched download when it's that song.
+    fn open(&mut self, req: &TrackRequest) -> Result<(TrackDecoder, Download), String> {
+        let (src, dl) = match self.take_prefetched(req) {
             Some(s) => s,
-            None => HttpSource::open(self.agent.clone(), req.url.clone(), &self.cache_dir, Duration::from_secs(20)).map_err(|e| e.to_string())?,
+            None => HttpSource::open(self.agent.clone(), req.url.clone(), self.store_dir().as_deref(), Duration::from_secs(20)).map_err(|e| e.to_string())?,
         };
         self.set_current_dl(Some(dl.clone()));
         match TrackDecoder::open(Box::new(src), &req.ext) {
@@ -389,7 +428,7 @@ impl Worker {
                 dl.cancel();
                 let Some(fallback) = &req.fallback_url else { return Err(e) };
                 eprintln!("tonearm: {e}; playing a transcode instead");
-                let (src, dl) = HttpSource::open(self.agent.clone(), fallback.clone(), &self.cache_dir, Duration::from_secs(30)).map_err(|e| e.to_string())?;
+                let (src, dl) = HttpSource::open(self.agent.clone(), fallback.clone(), self.store_dir().as_deref(), Duration::from_secs(30)).map_err(|e| e.to_string())?;
                 self.set_current_dl(Some(dl.clone()));
                 let d = TrackDecoder::open(Box::new(src), "mp3")?;
                 Ok((d, dl))
@@ -535,17 +574,29 @@ impl Worker {
         }
     }
 
-    /// Once the current song has downloaded, starts downloading the next one, so the gapless
-    /// hand-off never waits on the network.
+    /// Once the current song has downloaded, downloads the next one, then the ones after it,
+    /// one at a time, so the gapless hand-off (and a skip) never waits on the network.
     fn prefetch_next(&mut self) {
-        let ready = self.decoding.as_ref().is_some_and(|d| d.dl.is_complete());
+        let ready = self.decoding.as_ref().is_some_and(|d| d.dl.is_done());
         if !ready {
             return;
         }
-        if let Some((req, slot @ None)) = self.preload.as_mut()
-            && let Ok(opened) = HttpSource::open(self.agent.clone(), req.url.clone(), &self.cache_dir, Duration::from_secs(10)) {
-                *slot = Some(opened);
+        let dir = self.store_dir();
+        let agent = self.agent.clone();
+        for (req, slot) in self.preload.iter_mut().chain(self.ahead.iter_mut()) {
+            match slot {
+                Some((_, dl)) if dl.is_done() => continue,
+                Some(_) => return,
+                None if self.prefetch_failed.contains(&req.url) => continue,
+                None => {
+                    match HttpSource::open(agent, req.url.clone(), dir.as_deref(), Duration::from_secs(10)) {
+                        Ok(opened) => *slot = Some(opened),
+                        Err(_) => self.prefetch_failed.push(req.url.clone()),
+                    }
+                    return;
+                }
             }
+        }
     }
 
     /// Decodes until the ring is full, the network is behind, or nothing is left.

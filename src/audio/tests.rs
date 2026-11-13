@@ -26,7 +26,7 @@ fn streams_and_decodes_every_song() {
     let mut seen = std::collections::BTreeSet::new();
     for album in c.album_list(AlbumListKind::ByName, 100, 0).unwrap() {
         for song in c.album(&album.id).unwrap().songs {
-            let (src, dl) = HttpSource::open(agent.clone(), c.stream_url(&song.id), &dir(), Duration::from_secs(10)).unwrap();
+            let (src, dl) = HttpSource::open(agent.clone(), c.stream_url(&song.id), Some(&dir()), Duration::from_secs(10)).unwrap();
             let mut dec = TrackDecoder::open(Box::new(src), &song.suffix).unwrap_or_else(|e| panic!("{}: {e}", song.title));
             assert_eq!(dec.format.rate, song.sampling_rate, "{}", song.title);
             let mut out = Vec::new();
@@ -37,7 +37,7 @@ fn streams_and_decodes_every_song() {
             }
             let secs = frames as f64 / dec.format.rate as f64;
             assert!((secs - song.duration as f64).abs() < 1.1, "{}: decoded {secs:.2} s of {} s", song.title, song.duration);
-            assert!(dl.is_complete());
+            assert!(dl.is_done() && dl.progress() >= 1.0);
             seen.insert(format!("{} {}", song.suffix, dec.format.rate));
         }
     }
@@ -51,7 +51,7 @@ fn seeks_ahead_of_the_download() {
     let agent = crate::subsonic::agent(Duration::from_secs(30));
     let found = c.search("Silver Thread", 0, 0, 1).unwrap();
     let Some(song) = found.songs.first() else { return };
-    let (src, _dl) = HttpSource::open(agent, c.stream_url(&song.id), &dir(), Duration::from_secs(10)).unwrap();
+    let (src, _dl) = HttpSource::open(agent, c.stream_url(&song.id), Some(&dir()), Duration::from_secs(10)).unwrap();
     let mut dec = TrackDecoder::open(Box::new(src), &song.suffix).unwrap();
     let frame = dec.seek(20.0).unwrap();
     assert_eq!(frame, 20 * dec.format.rate as u64, "lands on the exact sample");
@@ -67,7 +67,7 @@ fn hi_res_flac_is_bit_exact() {
     let Ok(reference) = std::env::var("TONEARM_TEST_REFERENCE") else { return };
     let agent = crate::subsonic::agent(Duration::from_secs(30));
     let song = c.search("Silver Thread", 0, 0, 1).unwrap().songs.remove(0);
-    let (src, _dl) = HttpSource::open(agent, c.stream_url(&song.id), &dir(), Duration::from_secs(10)).unwrap();
+    let (src, _dl) = HttpSource::open(agent, c.stream_url(&song.id), Some(&dir()), Duration::from_secs(10)).unwrap();
     let mut dec = TrackDecoder::open(Box::new(src), "flac").unwrap();
     assert_eq!(dec.format.bits, Some(24));
     let mut ours = Vec::new();
@@ -115,7 +115,7 @@ fn plays_a_queue_gaplessly() {
         match &e {
             super::Event::Started { token } => {
                 let i = *token as usize;
-                engine.preload((i < songs.len()).then(|| req(i)));
+                engine.preload((i < songs.len()).then(|| req(i)).into_iter().collect());
                 std::thread::sleep(Duration::from_millis(50));
                 rates.push(engine.status().output_rate);
                 log.push((at, e.clone()));

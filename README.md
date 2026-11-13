@@ -19,21 +19,29 @@ Electron.
   shared mode mixes at one rate), Tonearm resamples once, in high quality (FFT, `rubato`).
 - **Gapless.** The next song is lined up while the current one plays and follows it sample for
   sample: live albums and DJ mixes play without a gap, encoder delay and padding are trimmed.
-- **Little memory.** Downloads go to a temporary file, not to memory, so a 200 MB hi-res FLAC
-  costs kilobytes of RAM; the audio ring holds ¾ s. Cover art is fetched at the size it's shown,
-  cached on disk and held in memory under a 40 MB budget. Lists build only the rows on screen,
-  and an idle window draws nothing.
+- **Little memory, or as much as you like.** Downloads go to a temporary file, not to memory,
+  so a 200 MB hi-res FLAC costs kilobytes of RAM; the audio ring holds ¾ s. Cover art is fetched
+  at the size it's shown, cached on disk and held in memory under a budget (40 MB by default, up
+  to 8 GB in Settings). Settings can also stream songs into memory instead of disk, and download
+  the next 1 to 50 songs ahead. Lists build only the rows on screen, and an idle window draws
+  nothing.
 - **Your library:** Home (continue listening, recently played and added, most played, favorites,
   discover), Albums (nine sorts, infinite scroll), Artists (with radio, top songs, similar
   artists and biography), Songs, Genres, Favorites and Playlists.
 - **Search** across artists, albums and songs as you type.
-- **Queue:** play next, add to queue, remove, clear, shuffle (and back to the original order),
+- **Queue:** add to the front or end of the queue (from a song's hover buttons or menu), play a
+  song from the button over its cover or number, remove, clear, shuffle (and back to the original order),
   repeat all and one. The queue and position sync with the server, so you can resume on another
   device (and Tonearm resumes yours at launch).
 - **Radio from any song or artist:** the server's similar songs, topped up from the artist and
   the genre, and extended automatically as it plays.
 - **Library management:** favorite songs, albums and artists; rate songs 1–5 stars; create,
-  rename and delete playlists and add or remove songs; ask the server to rescan.
+  rename and delete playlists and add or remove songs; sort a playlist's view (title, artist,
+  album, duration, year, recently added, most played, rating) or reverse it, without changing the
+  playlist; ask the server to rescan.
+- **Statistics:** the library in numbers (albums, artists, songs, hours, plays), the most played
+  albums and artists, albums by decade, the biggest genres, this session's listening, and where
+  memory and disk go.
 - **Now Playing:** the cover large on a wash of its colours, with synced lyrics (click a line to
   jump to it) or what's up next.
 - **Looks like the music:** the accent colour follows the cover that plays; light and dark

@@ -15,6 +15,11 @@ pub fn getter<T, F: for<'a> Fn(&'a App) -> &'a [T]>(f: F) -> F {
     f
 }
 
+/// Gives a song getter (the song shown at a row) the signature a song list needs.
+pub fn song_getter<F: for<'a> Fn(&'a App, usize) -> Option<&'a crate::subsonic::Song>>(f: F) -> F {
+    f
+}
+
 /// Columns and tile width for a grid `w` wide with tiles at least `min` wide.
 pub fn grid_dims(w: f32, min: f32) -> (usize, f32) {
     let cols = (((w + TILE_GAP) / (min + TILE_GAP)).floor() as usize).max(1);
@@ -127,7 +132,7 @@ fn continue_card(s: &App, song: &crate::subsonic::Song, t: &Theme) -> El {
                 .cursor(Cursor::Pointer)
                 .label(if playing { "Pause" } else { "Play" })
                 .on_press(|s: &mut App| s.toggle_play())
-                .child(icon(if playing { &icons::PAUSE } else { &icons::PLAY }, 20.0).color(t.bg).ml(if playing { 0.0 } else { 2.0 })),
+                .child(icon(if playing { &icons::PAUSE } else { &icons::PLAY }, 20.0).color(t.bg)),
         )
 }
 
@@ -257,7 +262,7 @@ pub fn artists(s: &App, t: &Theme, w: f32) -> El {
     )
 }
 
-/// A virtual list of songs.
+/// A virtual list of songs; `get` is the song shown at a row.
 #[allow(clippy::too_many_arguments)]
 pub fn song_list(
     key: &str,
@@ -265,7 +270,7 @@ pub fn song_list(
     count: usize,
     w: f32,
     t: &Theme,
-    get: impl for<'a> Fn(&'a App) -> &'a [crate::subsonic::Song] + Clone + 'static,
+    get: impl for<'a> Fn(&'a App, usize) -> Option<&'a crate::subsonic::Song> + Clone + 'static,
     show_album: bool,
     more: Option<fn(&mut App)>,
 ) -> El {
@@ -275,10 +280,11 @@ pub fn song_list(
     let mut c = col().key(key.to_string()).w(w).growth(GrowthSpec::default()).virtual_rows(
         count,
         ROW_H,
-        move |s: &App, i| Cow::Owned(format!("s{i}-{}", get2(s).get(i).map_or("", |x| x.id.as_str()))),
+        // The row's own key (`track_row`'s), which the ⋯ menu anchors to: a virtual row takes
+        // this key in place of the one its view gives it.
+        move |s: &App, i| Cow::Owned(format!("row-{i}-{}", get2(s, i).map_or("", |x| x.id.as_str()))),
         move |s: &App, i| {
-            let songs = get(s);
-            let Some(song) = songs.get(i) else { return el() };
+            let Some(song) = get(s, i) else { return el() };
             track_row(s, song, RowCtx { list: l2.clone(), index: i, number: Some(i as u32 + 1), show_cover: true, show_album, queue_id: None }, &tt, w)
         },
     );
@@ -300,6 +306,10 @@ pub fn list_header(w: f32, show_album: bool, t: &Theme) -> El {
     }
     if show_album && w > 520.0 {
         r = r.child(el().w(52.0));
+    }
+    // The queue buttons rows show on hover.
+    if w > 520.0 {
+        r = r.child(el().w(28.0)).child(el().w(28.0));
     }
     r.child(el().w(28.0)).child(el().w(44.0).child(icon(&icons::CLOCK, 13.0).color(t.text3))).child(el().w(28.0))
 }
@@ -324,7 +334,7 @@ pub fn songs(s: &App, t: &Theme, w: f32) -> El {
         col()
             .px(PAGE_PAD)
             .child(list_header(inner, true, t))
-            .child(song_list("song-list", ListRef::Songs, s.songs.items.len(), inner, t, |s| &s.songs.items, true, Some(|s: &mut App| s.load_more_songs()))),
+            .child(song_list("song-list", ListRef::Songs, s.songs.items.len(), inner, t, song_getter(|s: &App, i| s.songs.items.get(i)), true, Some(|s: &mut App| s.load_more_songs()))),
     );
     page
 }
@@ -397,7 +407,7 @@ pub fn favorites(s: &App, t: &Theme, w: f32) -> El {
         page = page.child(col().w_full().pb(30.0).child(el().px(PAGE_PAD).child(widgets::section_title("Artists", None, t))).child(el().key("fav-artists").w_full().scroll_x().child(tiles)));
     }
     if !fav.songs.is_empty() {
-        let get = super::pages::getter(|s: &App| -> &[crate::subsonic::Song] { s.favorites.ready().map_or(&[], |f| f.songs.as_slice()) });
+        let get = song_getter(|s: &App, i| s.favorites.ready().and_then(|f| f.songs.get(i)));
         page = page.child(
             col()
                 .px(PAGE_PAD)
@@ -428,7 +438,7 @@ pub fn search(s: &App, t: &Theme, w: f32) -> El {
         page = page.child(col().w_full().pb(30.0).child(el().px(PAGE_PAD).child(widgets::section_title("Albums", None, t))).child(el().key("found-albums").w_full().scroll_x().child(tiles)));
     }
     if !found.songs.is_empty() {
-        let get = super::pages::getter(|s: &App| -> &[crate::subsonic::Song] { s.found.as_ref().map_or(&[], |f| f.songs.as_slice()) });
+        let get = song_getter(|s: &App, i| s.found.as_ref().and_then(|f| f.songs.get(i)));
         page = page.child(
             col()
                 .px(PAGE_PAD)

@@ -12,10 +12,17 @@ use rune::{Image, ImageCache, Waker};
 
 use crate::subsonic::Client;
 
-/// Decoded pixels kept in memory, at most. Rune keeps a GPU copy of what's on screen too.
-const BUDGET_BYTES: usize = 40 << 20;
-const MAX_ENTRIES: usize = 240;
+/// Decoded pixels kept in memory, at most, unless the settings say otherwise. Rune keeps a GPU
+/// copy of what's on screen too.
+pub const DEFAULT_BUDGET_MB: u32 = 40;
 const WORKERS: usize = 3;
+/// Colours remembered for covers no longer in memory, at most.
+const MAX_TINTS: usize = 8192;
+
+/// Covers held for a budget: about six per MB (a 320 px cover is 400 KB), never fewer than 240.
+fn max_entries(budget: usize) -> usize {
+    ((budget >> 20) * 6).max(240)
+}
 
 /// The size that stands for a cover's blurred backdrop: tiny, blurred on the CPU, and drawn
 /// scaled up, so a page-wide wash of colour costs 4 KB and no GPU blur.
@@ -44,7 +51,6 @@ type Key = (String, u32);
 
 struct Entry {
     image: Image,
-    tint: Tint,
     bytes: usize,
     used: u64,
 }
@@ -63,6 +69,11 @@ struct Done {
 pub struct Art {
     cache: RefCell<Option<ImageCache>>,
     entries: RefCell<HashMap<Key, Entry>>,
+    /// Each cover's colour by id, kept past eviction (and found without a scan).
+    tints: RefCell<HashMap<String, Tint>>,
+    /// Decoded bytes in `entries`.
+    total: Cell<usize>,
+    budget: Cell<usize>,
     inflight: RefCell<HashSet<Key>>,
     failed: RefCell<HashSet<Key>>,
     tick: Cell<u64>,
@@ -86,6 +97,9 @@ impl Art {
         Art {
             cache: RefCell::new(None),
             entries: RefCell::new(HashMap::new()),
+            tints: RefCell::new(HashMap::new()),
+            total: Cell::new(0),
+            budget: Cell::new((DEFAULT_BUDGET_MB as usize) << 20),
             inflight: RefCell::new(HashSet::new()),
             failed: RefCell::new(HashSet::new()),
             tick: Cell::new(0),
@@ -95,6 +109,20 @@ impl Art {
             dir,
             sync: std::env::var_os("TONEARM_SYNC").is_some(),
         }
+    }
+
+    /// The memory budget for decoded covers, in MB; a smaller one evicts at once.
+    pub fn set_budget_mb(&self, mb: u32) {
+        self.budget.set((mb.max(8) as usize) << 20);
+        self.evict();
+    }
+
+    pub fn budget_bytes(&self) -> usize {
+        self.budget.get()
+    }
+
+    pub fn entry_count(&self) -> usize {
+        self.entries.borrow().len()
     }
 
     pub fn set_waker(&self, waker: Waker) {
@@ -131,7 +159,7 @@ impl Art {
     }
 
     pub fn tint(&self, id: &str) -> Option<Tint> {
-        self.entries.borrow().iter().find(|((i, _), _)| i == id).map(|(_, e)| e.tint)
+        self.tints.borrow().get(id).copied()
     }
 
     fn request(&self, client: Option<&Client>, key: Key) {
@@ -173,7 +201,17 @@ impl Art {
                         let _ = image.wait();
                     }
                     let t = self.tick.get();
-                    self.entries.borrow_mut().insert(d.key, Entry { image, tint, bytes, used: t });
+                    {
+                        let mut tints = self.tints.borrow_mut();
+                        if tints.len() >= MAX_TINTS && !tints.contains_key(&d.key.0) {
+                            tints.clear();
+                        }
+                        tints.insert(d.key.0.clone(), tint);
+                    }
+                    if let Some(old) = self.entries.borrow_mut().insert(d.key, Entry { image, bytes, used: t }) {
+                        self.total.set(self.total.get() - old.bytes);
+                    }
+                    self.total.set(self.total.get() + bytes);
                     any = true;
                 }
                 Err(_) => {
@@ -187,13 +225,24 @@ impl Art {
 
     fn evict(&self) {
         let mut entries = self.entries.borrow_mut();
-        let mut total: usize = entries.values().map(|e| e.bytes).sum();
-        while (total > BUDGET_BYTES || entries.len() > MAX_ENTRIES) && entries.len() > 1 {
-            let Some(oldest) = entries.iter().min_by_key(|(_, e)| e.used).map(|(k, _)| k.clone()) else { break };
-            if let Some(e) = entries.remove(&oldest) {
+        let budget = self.budget.get();
+        let max = max_entries(budget);
+        let mut total = self.total.get();
+        if (total <= budget && entries.len() <= max) || entries.len() <= 1 {
+            return;
+        }
+        // Least recently used first, in one sort rather than a scan per eviction.
+        let mut order: Vec<(u64, Key)> = entries.iter().map(|(k, e)| (e.used, k.clone())).collect();
+        order.sort_unstable_by_key(|(used, _)| *used);
+        for (_, key) in order {
+            if (total <= budget && entries.len() <= max) || entries.len() <= 1 {
+                break;
+            }
+            if let Some(e) = entries.remove(&key) {
                 total -= e.bytes;
             }
         }
+        self.total.set(total);
     }
 
     /// Forgets failures, so covers retry (after reconnecting, say).
@@ -203,12 +252,19 @@ impl Art {
 
     pub fn clear(&self) {
         self.entries.borrow_mut().clear();
+        self.tints.borrow_mut().clear();
+        self.total.set(0);
         self.inflight.borrow_mut().clear();
         self.failed.borrow_mut().clear();
     }
 
     pub fn memory_bytes(&self) -> usize {
-        self.entries.borrow().values().map(|e| e.bytes).sum()
+        self.total.get()
+    }
+
+    /// The folder covers are cached in on disk.
+    pub fn dir(&self) -> &std::path::Path {
+        &self.dir
     }
 
     /// The cover's file on disk, once fetched, for the system's Now Playing.
