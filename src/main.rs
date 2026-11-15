@@ -14,6 +14,8 @@ mod art;
 mod audio;
 mod config;
 mod media;
+mod network;
+mod offline;
 mod queue;
 mod subsonic;
 mod ui;

@@ -44,6 +44,29 @@ fn streams_and_decodes_every_song() {
     eprintln!("decoded: {seen:?}");
 }
 
+/// The transcodes the streaming-quality setting offers decode, at about the song's length.
+#[test]
+fn decodes_server_transcodes() {
+    let Some(c) = client() else { return };
+    let agent = crate::subsonic::agent(Duration::from_secs(30));
+    let song = c.search("Silver Thread", 0, 0, 1).unwrap().songs.remove(0);
+    for (format, rate) in [("opus", 96), ("mp3", 128)] {
+        let (src, dl) = HttpSource::open(agent.clone(), c.transcode_url(&song.id, format, rate), Some(&dir()), Duration::from_secs(30)).unwrap();
+        let mut dec = TrackDecoder::open(Box::new(src), format).unwrap_or_else(|e| panic!("{format}: {e}"));
+        let mut out = Vec::new();
+        let mut frames = 0u64;
+        while dec.next(&mut out).unwrap() {
+            frames += (out.len() / dec.format.channels) as u64;
+            out.clear();
+        }
+        let secs = frames as f64 / dec.format.rate as f64;
+        assert!((secs - song.duration as f64).abs() < 1.1, "{format}: decoded {secs:.2} s of {} s", song.duration);
+        // Far smaller than the 24-bit/96 kHz original.
+        assert!(dl.downloaded() < song.size / 4, "{format}: {} bytes of {}", dl.downloaded(), song.size);
+        eprintln!("{format} {rate}k: {} of {} bytes, {} Hz, {secs:.2} s", dl.downloaded(), song.size, dec.format.rate);
+    }
+}
+
 /// Seeks into a song before it has downloaded, through a range request.
 #[test]
 fn seeks_ahead_of_the_download() {
@@ -98,6 +121,7 @@ fn plays_a_queue_gaplessly() {
         token: i as u64 + 1,
         url: c.stream_url(&songs[i].id),
         fallback_url: None,
+        crossfade: false,
         ext: songs[i].suffix.clone(),
         gain: 1.0,
         duration: songs[i].duration as f64,
@@ -143,4 +167,56 @@ fn plays_a_queue_gaplessly() {
     assert!(gap.abs_diff(expected) < Duration::from_millis(400), "song 1 lasted {gap:?}, expected {expected:?}");
     let st = engine.status();
     assert!(st.underruns <= 1, "no stutter on the 96 kHz song (one partial buffer at its end): {}", st.underruns);
+}
+
+/// Crossfading: the next song starts while the current one is still in its last seconds, so
+/// the ear crosses over earlier than a gapless join; songs that don't allow it join gaplessly.
+#[test]
+fn crossfades_between_albums() {
+    let Some(c) = client() else { return };
+    // SAFETY: as in `plays_a_queue_gaplessly`.
+    unsafe { std::env::set_var("TONEARM_VIRTUAL_OUTPUT", "10") };
+    let album = |name: &str| {
+        let id = c.album_list(AlbumListKind::ByName, 100, 0).unwrap().into_iter().find(|a| a.name == name).unwrap().id;
+        c.album(&id).unwrap().songs
+    };
+    let a = album("Glass Harbor").remove(0);
+    let b = album("Night Market").remove(0);
+    let gap = |crossfade: bool| {
+        let req = |token: u64, s: &crate::subsonic::Song| super::TrackRequest {
+            token,
+            url: c.stream_url(&s.id),
+            fallback_url: None,
+            crossfade,
+            ext: s.suffix.clone(),
+            gain: 1.0,
+            duration: s.duration as f64,
+        };
+        let (tx, rx) = std::sync::mpsc::channel();
+        let engine = super::Engine::new(dir(), move |e| {
+            let _ = tx.send((std::time::Instant::now(), e));
+        });
+        // One device rate for both (the second resamples), so they can overlap.
+        engine.set_match_rate(false);
+        engine.set_crossfade(4.0);
+        engine.load(req(1, &a), 0.0, true);
+        engine.preload(vec![req(2, &b)]);
+        // Where the first song was (on the audio clock) when the ear crossed into the second.
+        let mut last = 0.0;
+        loop {
+            let (_, e) = rx.recv_timeout(Duration::from_secs(30)).expect("the second song starts");
+            match e {
+                super::Event::Second { token: 1, position } => last = position,
+                super::Event::Started { token: 2 } => break,
+                _ => {}
+            }
+        }
+        engine.stop();
+        last
+    };
+    let joined = gap(false);
+    let faded = gap(true);
+    eprintln!("the first song had reached {joined:.2} s (gapless) and {faded:.2} s (crossfaded) of {} s", a.duration);
+    assert!(joined >= a.duration as f64 - 1.5, "gapless: the whole first song plays: {joined:.2}");
+    assert!((joined - faded - 4.0).abs() < 1.5, "crossfade: the second song starts about 4 s before the end: {faded:.2}");
 }

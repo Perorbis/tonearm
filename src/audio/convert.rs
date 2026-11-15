@@ -22,6 +22,10 @@ pub struct Converter {
 }
 
 impl Converter {
+    pub fn out_channels(&self) -> usize {
+        self.out_ch
+    }
+
     pub fn new(in_rate: u32, in_ch: usize, out_rate: u32, out_ch: usize, gain: f32) -> Converter {
         let in_ch = in_ch.max(1);
         let resample = (in_rate != out_rate)

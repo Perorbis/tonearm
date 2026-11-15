@@ -24,6 +24,8 @@ pub struct OutShared {
     pub gain: AtomicU32,
     pub failed: AtomicBool,
     pub underruns: AtomicU64,
+    /// The headphone EQ the callback runs.
+    pub eq: super::eq::EqShared,
 }
 
 impl OutShared {
@@ -34,6 +36,9 @@ impl OutShared {
 
 enum Stream {
     Device(cpal::Stream),
+    /// Windows exclusive mode (WASAPI), past the mixer.
+    #[cfg(target_os = "windows")]
+    Exclusive(super::wasapi::Exclusive),
     /// A pretend device that consumes samples on a thread at `speed`× real time: for tests and
     /// machines without sound (`TONEARM_VIRTUAL_OUTPUT=<speed>`).
     Virtual { running: Arc<AtomicBool>, _stop: StopOnDrop },
@@ -85,10 +90,20 @@ pub fn devices() -> Vec<String> {
 impl Output {
     /// Opens `device` (the default when `None` or gone) for `channels` channels, at `rate` when
     /// `match_rate` and the device can, else at its own rate.
-    pub fn open(device: Option<&str>, rate: u32, channels: usize, match_rate: bool, gain: f32) -> Result<Output, String> {
+    /// With `exclusive` (Windows), the device is Tonearm's alone, at the song's rate; when it
+    /// refuses, shared mode it is.
+    pub fn open(device: Option<&str>, rate: u32, channels: usize, match_rate: bool, gain: f32, exclusive: bool) -> Result<Output, String> {
         if let Some(speed) = std::env::var("TONEARM_VIRTUAL_OUTPUT").ok().and_then(|v| v.parse::<f64>().ok()) {
             return Ok(Self::open_virtual(rate, channels.max(2), gain, speed));
         }
+        #[cfg(target_os = "windows")]
+        if exclusive {
+            match Self::open_exclusive(device, rate, channels, gain) {
+                Ok(o) => return Ok(o),
+                Err(e) => eprintln!("tonearm: exclusive mode unavailable ({e}); using shared mode"),
+            }
+        }
+        let _ = exclusive;
         let host = cpal::default_host();
         let dev = device
             .and_then(|want| host.output_devices().ok()?.find(|d| device_name(d) == want))
@@ -112,7 +127,7 @@ impl Output {
         let (producer, consumer) = rtrb::RingBuffer::<f32>::new(capacity);
         let shared = Arc::new(OutShared::default());
         shared.set_gain(gain);
-        let feeder = Feeder::new(consumer, shared.clone());
+        let feeder = Feeder::new(consumer, shared.clone(), out_rate, out_ch as usize);
         let stream = Stream::Device(match format {
             SampleFormat::I16 => build::<i16>(&dev, &config, feeder, shared.clone()),
             SampleFormat::I32 => build::<i32>(&dev, &config, feeder, shared.clone()),
@@ -124,6 +139,20 @@ impl Output {
         Ok(Output { stream, rate: out_rate, channels: out_ch as usize, device: name, producer, written: 0, shared, playing: false, default_device, speed: 1.0 })
     }
 
+    #[cfg(target_os = "windows")]
+    fn open_exclusive(device: Option<&str>, rate: u32, channels: usize, gain: f32) -> Result<Output, String> {
+        let ch = channels.max(2);
+        let capacity = (rate.max(48_000) as usize * ch * 3 / 4).max(8192);
+        let (producer, consumer) = rtrb::RingBuffer::<f32>::new(capacity);
+        let shared = Arc::new(OutShared::default());
+        shared.set_gain(gain);
+        let fs = shared.clone();
+        let ex = super::wasapi::open(device, rate, ch, shared.clone(), move |r, c| Feeder::new(consumer, fs, r, c))?;
+        let (out_rate, out_ch, name) = (ex.rate, ex.channels, ex.name.clone());
+        let default_device = device.is_none_or(|want| want != name);
+        Ok(Output { stream: Stream::Exclusive(ex), rate: out_rate, channels: out_ch, device: format!("{name} (exclusive)"), producer, written: 0, shared, playing: false, default_device, speed: 1.0 })
+    }
+
     fn open_virtual(rate: u32, channels: usize, gain: f32, speed: f64) -> Output {
         let capacity = (rate as usize * channels * 3 / 4).max(8192);
         let (producer, consumer) = rtrb::RingBuffer::<f32>::new(capacity);
@@ -131,7 +160,7 @@ impl Output {
         shared.set_gain(gain);
         let running = Arc::new(AtomicBool::new(false));
         let alive = Arc::new(AtomicBool::new(true));
-        let mut feeder = Feeder::new(consumer, shared.clone());
+        let mut feeder = Feeder::new(consumer, shared.clone(), rate, channels);
         let (r, a) = (running.clone(), alive.clone());
         let period = Duration::from_millis(10);
         let per_tick = ((rate as f64 * speed * period.as_secs_f64()) as usize).max(1) * channels;
@@ -200,6 +229,11 @@ impl Output {
         if !self.playing {
             self.playing = match &self.stream {
                 Stream::Device(s) => s.play().is_ok(),
+                #[cfg(target_os = "windows")]
+                Stream::Exclusive(x) => {
+                    x.set_running(true);
+                    true
+                }
                 Stream::Virtual { running, .. } => {
                     running.store(true, Ordering::Release);
                     true
@@ -212,6 +246,8 @@ impl Output {
         if self.playing {
             match &self.stream {
                 Stream::Device(s) => drop(s.pause()),
+                #[cfg(target_os = "windows")]
+                Stream::Exclusive(x) => x.set_running(false),
                 Stream::Virtual { running, .. } => running.store(false, Ordering::Release),
             }
             self.playing = false;
@@ -222,7 +258,7 @@ impl Output {
     pub fn device_matches(&self, device: Option<&str>) -> bool {
         match device {
             None => self.default_device,
-            Some(d) => d == self.device,
+            Some(d) => d == self.device.trim_end_matches(" (exclusive)"),
         }
     }
 
@@ -232,20 +268,23 @@ impl Output {
 }
 
 /// The callback's side of the ring. Never locks or allocates.
-struct Feeder {
+pub(super) struct Feeder {
     consumer: rtrb::Consumer<f32>,
     shared: Arc<OutShared>,
     consumed: u64,
     gain: f32,
+    channels: usize,
+    eq: super::eq::EqState,
 }
 
 impl Feeder {
-    fn new(consumer: rtrb::Consumer<f32>, shared: Arc<OutShared>) -> Feeder {
+    pub(super) fn new(consumer: rtrb::Consumer<f32>, shared: Arc<OutShared>, rate: u32, channels: usize) -> Feeder {
         let gain = f32::from_bits(shared.gain.load(Ordering::Relaxed));
-        Feeder { consumer, shared, consumed: 0, gain }
+        Feeder { consumer, shared, consumed: 0, gain, channels: channels.max(1), eq: super::eq::EqState::new(rate, channels) }
     }
 
-    fn fill<T: SizedSample + FromSample<f32>>(&mut self, data: &mut [T]) {
+    pub(super) fn fill<T: SizedSample + FromSample<f32>>(&mut self, data: &mut [T]) {
+        self.eq.sync(&self.shared.eq);
         // Skip what a flush made stale.
         let stale = self.shared.discard_until.load(Ordering::Acquire);
         if self.consumed < stale {
@@ -265,8 +304,11 @@ impl Feeder {
                 // passes samples through untouched.
                 let step = (target - self.gain) / n as f32;
                 let mut g = self.gain;
+                let eq = self.eq.active();
+                let base = self.consumed as usize;
                 for s in a.iter().chain(b.iter()) {
-                    let v = if g == 1.0 && step == 0.0 { *s } else { *s * g };
+                    let x = if eq { self.eq.process(*s, (base + i) % self.channels) } else { *s };
+                    let v = if g == 1.0 && step == 0.0 { x } else { x * g };
                     data[i] = T::from_sample(v);
                     g += step;
                     i += 1;

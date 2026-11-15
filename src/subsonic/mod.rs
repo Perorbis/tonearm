@@ -134,9 +134,6 @@ impl Client {
         Client { creds, agent: agent(Duration::from_secs(30)) }
     }
 
-    pub fn credentials(&self) -> &Credentials {
-        &self.creds
-    }
 
     fn auth_query(&self) -> String {
         format!(
@@ -354,8 +351,26 @@ impl Client {
         self.call_raw("updatePlaylist", &params).map(drop)
     }
 
+    /// Replaces a playlist's songs (a new order), as `createPlaylist` with an id does.
+    pub fn set_playlist_songs(&self, id: &str, song_ids: &[String]) -> Result<()> {
+        let mut params = vec![("playlistId", id.to_string())];
+        params.extend(song_ids.iter().map(|s| ("songId", s.clone())));
+        self.call_raw("createPlaylist", &params).map(drop)
+    }
+
     pub fn rename_playlist(&self, id: &str, name: &str) -> Result<()> {
         self.call_raw("updatePlaylist", &[("playlistId", id.into()), ("name", name.into())]).map(drop)
+    }
+
+    /// A public link to songs, an album or a playlist (Navidrome needs `EnableSharing`).
+    /// `expires_ms`: when the link stops working, in ms since 1970; `None` for never.
+    pub fn create_share(&self, id: &str, description: &str, expires_ms: Option<u64>) -> Result<String> {
+        let mut params = vec![("id", id.to_string()), ("description", description.to_string())];
+        if let Some(t) = expires_ms {
+            params.push(("expires", t.to_string()));
+        }
+        let v = self.call_raw("createShare", &params)?;
+        v.pointer("/shares/share/0/url").and_then(Value::as_str).map(str::to_string).ok_or_else(|| Error::Parse("createShare: no link in the answer".into()))
     }
 
     pub fn delete_playlist(&self, id: &str) -> Result<()> {
@@ -473,6 +488,15 @@ mod tests {
         c.rename_playlist(&pl.id, "Tonearm renamed").unwrap();
         let back = c.playlist(&pl.id).unwrap();
         assert_eq!((back.songs.len(), back.name.as_str()), (1, "Tonearm renamed"));
+        // A new order (what a drag in the playlist saves).
+        let order: Vec<String> = album.songs.iter().rev().take(3).map(|s| s.id.clone()).collect();
+        c.set_playlist_songs(&pl.id, &order).unwrap();
+        assert_eq!(c.playlist(&pl.id).unwrap().songs.iter().map(|s| s.id.clone()).collect::<Vec<_>>(), order);
+        // A share link, when the server allows sharing.
+        match c.create_share(&pl.id, "Tonearm test", None) {
+            Ok(url) => assert!(url.starts_with("http"), "{url}"),
+            Err(e) => eprintln!("sharing off on this server: {e}"),
+        }
         c.delete_playlist(&pl.id).unwrap();
         c.save_play_queue(&[song.id.clone()], Some(&song.id), 1234).unwrap();
         let q = c.play_queue().unwrap();

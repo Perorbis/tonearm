@@ -36,6 +36,14 @@ impl App {
         };
         let done = |s: &mut App, r: Result<(Client, Result<String, String>), String>| match r {
             Ok((client, Ok(name))) => s.connected(client, name),
+            // The server is out of reach, but there's music on disk: play that.
+            Ok((client, Err(e))) if !s.offline.is_empty() && e.starts_with("Can't reach") => {
+                s.client = Some(client);
+                s.offline_mode = true;
+                s.screen = Screen::Main;
+                s.route = Route::Downloads;
+                s.toast("Can't reach the server: playing your downloads");
+            }
             Ok((_, Err(e))) | Err(e) => {
                 s.screen = Screen::Login;
                 s.login.error = Some(e);
@@ -78,6 +86,12 @@ impl App {
                 s.login.busy = false;
                 match r {
                     Ok(name) => {
+                        if s.login.adding {
+                            if s.settings.sync_queue {
+                                s.sync_queue_blocking();
+                            }
+                            s.reset_library();
+                        }
                         s.settings = settings;
                         s.save_settings();
                         s.login.password.clear();
@@ -91,6 +105,17 @@ impl App {
 
     fn connected(&mut self, client: Client, name: String) {
         self.client = Some(client);
+        let (server, user) = (self.settings.server.clone(), self.settings.user.clone());
+        if let Some(a) = self.settings.accounts.iter_mut().find(|a| a.server == server && a.user == user)
+            && a.name != name {
+                a.name = name.clone();
+                self.save_settings();
+            }
+        self.art.set_account(&self.settings.tag());
+        self.offline.set_account(&self.settings.tag());
+        self.offline_mode = false;
+        self.resume_downloads();
+        self.login.adding = false;
         self.server_name = name;
         self.screen = Screen::Main;
         self.art.retry_failed();
@@ -108,11 +133,62 @@ impl App {
         }
     }
 
+    /// Signs out of the server in use: on to another signed-in one, or to the sign-in card.
     pub fn sign_out(&mut self) {
-        self.engine.stop();
         config::forget_credentials(&mut self.settings);
+        self.reset_library();
+        match self.settings.accounts.first().cloned() {
+            Some(next) => {
+                self.settings.server = next.server;
+                self.settings.user = next.user;
+                self.save_settings();
+                self.screen = Screen::Connecting;
+                self.connect_saved();
+            }
+            None => {
+                self.settings.server.clear();
+                self.save_settings();
+                self.screen = Screen::Login;
+            }
+        }
+    }
+
+    /// Plays from and browses another signed-in server.
+    pub fn switch_account(&mut self, server: &str, user: &str) {
+        if self.settings.server == server && self.settings.user == user {
+            return;
+        }
+        if self.settings.sync_queue {
+            self.sync_queue_blocking();
+        }
+        self.reset_library();
+        self.settings.server = server.to_string();
+        self.settings.user = user.to_string();
         self.save_settings();
+        self.screen = Screen::Connecting;
+        self.connect_saved();
+    }
+
+    /// The sign-in card for one more server; Cancel returns to this one.
+    pub fn add_account(&mut self) {
+        self.login.adding = true;
+        self.login.error = None;
+        self.login.server.clear();
+        self.login.user.clear();
+        self.login.password.clear();
+        self.screen = Screen::Login;
+    }
+
+    pub fn cancel_add_account(&mut self) {
+        self.login.adding = false;
+        self.screen = Screen::Main;
+    }
+
+    /// Forgets everything shown from the server: before signing out or switching.
+    fn reset_library(&mut self) {
+        self.engine.stop();
         self.client = None;
+        self.server_name.clear();
         self.queue.clear();
         self.home = Default::default();
         self.albums = Default::default();
@@ -132,7 +208,8 @@ impl App {
         self.back.clear();
         self.forward.clear();
         self.now_playing = false;
-        self.screen = Screen::Login;
+        self.player.status = Default::default();
+        self.player.position = 0.0;
     }
 
     /// Fetches what the page shown needs, when it isn't here.
@@ -183,7 +260,8 @@ impl App {
                 }
             }
             Route::Stats => self.load_stats(false),
-            Route::Search | Route::Settings => {}
+            Route::Search | Route::Settings | Route::Licenses | Route::Downloads => {}
+            Route::Equalizer => self.ensure_eq_browser(),
         }
     }
 
@@ -409,7 +487,7 @@ impl App {
                 self.load_route();
             }
             Route::Stats => self.load_stats(true),
-            Route::Search | Route::Settings => {}
+            Route::Search | Route::Settings | Route::Licenses | Route::Downloads | Route::Equalizer => {}
         }
         self.load_playlists();
     }
@@ -536,6 +614,22 @@ impl App {
             }
             s.load_playlist(&key, true);
             s.load_playlists();
+        });
+    }
+
+    /// Makes a public link to `id` (a song, an album or a playlist), copies it, and says so.
+    pub fn share(&mut self, id: &str, what: &str) {
+        let (id, desc) = (id.to_string(), what.to_string());
+        self.toast(format!("Making a link to {what}…"));
+        self.fetch(move |c| c.create_share(&id, &desc, None), |s, r| match r {
+            Ok(url) => {
+                s.pending_copy = Some(url);
+                s.toast("Link copied: anyone with it can listen");
+            }
+            Err(e) if e.to_lowercase().contains("shar") || e.to_lowercase().contains("not implemented") || e.contains("disabled") => {
+                s.toast("Sharing is off on this server (Navidrome: ND_ENABLESHARING=true)")
+            }
+            Err(e) => s.toast(format!("Couldn't make a link: {e}")),
         });
     }
 

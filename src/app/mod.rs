@@ -1,7 +1,12 @@
 //! The app's state and the plumbing that feeds it: a pool for server calls, a bus that lands
 //! their answers on the UI thread, and the hooks Rune calls (`setup`, `poll`, keys).
 
+pub mod downloads;
+pub mod drag;
+pub mod eq;
 pub mod library;
+pub mod palette;
+pub mod sleep;
 pub mod playback;
 pub mod stats;
 #[cfg(test)]
@@ -100,6 +105,9 @@ pub enum Route {
     Genre(String),
     Search,
     Settings,
+    Licenses,
+    Downloads,
+    Equalizer,
     Stats,
 }
 
@@ -129,6 +137,8 @@ pub struct LoginForm {
     pub password: TextEdit,
     pub busy: bool,
     pub error: Option<String>,
+    /// Adding another server while signed in to one: Cancel goes back to it.
+    pub adding: bool,
 }
 
 /// A list the server pages through (all albums, all songs).
@@ -172,14 +182,26 @@ pub struct Progress {
     pub width: f32,
     pub h: f32,
     pub live: Live<[f32; 4]>,
+    /// The knob that shows on hover, moved with the fill.
+    pub knob: Live<[f32; 4]>,
 }
+
+/// The seek bar's knob and the strip it sits in, which is taller than the bar to be easy to hit.
+pub const KNOB: f32 = 12.0;
+pub const SEEK_AREA_H: f32 = 16.0;
 
 impl Progress {
     fn new(h: f32) -> Progress {
-        Progress { width: 0.0, h, live: Live::new([0.0, 0.0, 0.0, h]) }
+        Progress { width: 0.0, h, live: Live::new([0.0, 0.0, 0.0, h]), knob: Live::new(Progress::knob_at(0.0, 0.0)) }
+    }
+    /// The knob's rect in the strip, centred on the bar's end at `x`.
+    pub fn knob_at(x: f32, width: f32) -> [f32; 4] {
+        [(x - KNOB / 2.0).clamp(-KNOB / 2.0, (width - KNOB / 2.0).max(-KNOB / 2.0)), (SEEK_AREA_H - KNOB) / 2.0, KNOB, KNOB]
     }
     pub fn show(&self, frac: f32) {
-        self.live.set([0.0, 0.0, self.width * frac.clamp(0.0, 1.0), self.h]);
+        let x = self.width * frac.clamp(0.0, 1.0);
+        self.live.set([0.0, 0.0, x, self.h]);
+        self.knob.set(Progress::knob_at(x, self.width));
     }
 }
 
@@ -203,6 +225,8 @@ pub struct PlayerUi {
     pub anchor: Anchor,
     /// The engine's play ids for queue entries (repeat-one plays one entry again).
     pub plays: HashMap<u64, u64>,
+    /// The plays streaming a server transcode, and in what.
+    pub transcodes: HashMap<u64, crate::config::Transcode>,
     pub next_play: u64,
     /// Waiting for a song to start.
     pub loading: bool,
@@ -262,6 +286,28 @@ pub struct App {
     pub now_playing: bool,
     pub lyrics: HashMap<String, Load<Option<Lyrics>>>,
     pub show_lyrics: bool,
+    /// Text to put on the clipboard at the next frame (an answer can't reach `Tx` itself).
+    pub pending_copy: Option<String>,
+    /// Albums and playlists kept on disk.
+    pub offline: crate::offline::Offline,
+    /// The connection is metered (mobile internet, a phone's hotspot).
+    pub metered: bool,
+    /// The server can't be reached: only downloads play.
+    pub offline_mode: bool,
+    /// The EQ page's AutoEq search, while it shows.
+    pub eq_browser: Option<eq::EqBrowser>,
+    /// Songs being dragged.
+    pub drag: Option<drag::Dragging>,
+    /// Quick navigation, while open.
+    pub palette: Option<palette::Palette>,
+    /// When the sleep timer stops the music.
+    pub sleep: Option<crate::config::SleepAt>,
+    /// The queue entry and album playing when the timer was set.
+    pub sleep_from: Option<(u64, String)>,
+    /// The timer is fading the volume out.
+    pub sleep_fading: bool,
+    /// The sections open on the licenses page.
+    pub licenses_open: std::collections::HashSet<usize>,
 
     pub toasts: Vec<Toast>,
     next_toast: u64,
@@ -275,6 +321,8 @@ pub struct App {
     pub quiet: bool,
     /// The synced lyric line being sung, when lyrics show.
     pub lyric_line: Option<usize>,
+    /// The line the lyrics were last scrolled to, and for which song.
+    pub lyric_scrolled: Option<(String, usize)>,
     /// What this run played.
     pub session: stats::Session,
     /// The library in numbers, for the Statistics page.
@@ -296,6 +344,11 @@ impl App {
             events.send(job);
         });
         let art = Art::new(dirs.covers());
+        art.set_account(&settings.tag());
+        let mut offline = crate::offline::Offline::new(dirs.offline());
+        offline.set_account(&settings.tag());
+        let streams = dirs.streams();
+        let _ = std::thread::Builder::new().name("tonearm-clean".into()).spawn(move || crate::audio::source::clean_leftovers(&streams));
         let sync = std::env::var_os("TONEARM_SYNC").is_some();
         let env_login = std::env::var("TONEARM_SERVER").ok();
         let screen = if settings.server.is_empty() && env_login.is_none() { Screen::Login } else { Screen::Connecting };
@@ -305,6 +358,7 @@ impl App {
             password: TextEdit::new("").secure(),
             busy: false,
             error: None,
+            adding: false,
         };
         let show_queue = settings.show_queue;
         let player = PlayerUi {
@@ -316,6 +370,7 @@ impl App {
             big_bar: Progress::new(playback::BIG_BAR_H),
             anchor: Anchor::default(),
             plays: HashMap::new(),
+            transcodes: HashMap::new(),
             next_play: 0,
             loading: false,
             scrubbing: None,
@@ -325,6 +380,9 @@ impl App {
         };
         engine.set_match_rate(settings.match_rate);
         engine.set_device(settings.device.clone());
+        engine.set_eq(settings.eq.clone());
+        engine.set_crossfade(settings.crossfade as f64);
+        engine.set_exclusive(settings.exclusive && cfg!(target_os = "windows"));
         let mut app = App {
             bus,
             rx,
@@ -368,6 +426,17 @@ impl App {
             now_playing: false,
             lyrics: HashMap::new(),
             show_lyrics: false,
+            licenses_open: Default::default(),
+            palette: None,
+            drag: None,
+            eq_browser: None,
+            offline,
+            offline_mode: false,
+            metered: false,
+            pending_copy: None,
+            sleep: None,
+            sleep_from: None,
+            sleep_fading: false,
             toasts: Vec::new(),
             next_toast: 0,
             scan: None,
@@ -377,6 +446,7 @@ impl App {
             clock: 0.0,
             quiet: false,
             lyric_line: None,
+            lyric_scrolled: None,
             session: stats::Session::default(),
             stats: Load::Idle,
             stats_busy: false,
@@ -433,6 +503,10 @@ impl App {
         if self.route == route {
             return;
         }
+        if route != Route::Equalizer {
+            // AutoEq's list is big; it goes with the page.
+            self.eq_browser = None;
+        }
         let old = std::mem::replace(&mut self.route, route);
         self.back.push(old);
         if self.back.len() > 50 {
@@ -478,6 +552,10 @@ impl App {
 
 /// Rune's `setup`: the waker other threads use.
 pub fn setup(s: &mut App, waker: Waker) {
+    {
+        let bus = s.bus.clone();
+        crate::network::watch(move |metered| bus.send(Box::new(move |s: &mut App| s.set_metered(metered))));
+    }
     let _ = s.bus.waker.set(waker.clone());
     s.art.set_waker(waker.clone());
     s.search_results.set_waker(waker);
@@ -528,6 +606,48 @@ pub fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
         let px = s.player.bar.width.max(s.player.big_bar.width) as f64 * f64::from(s.scale.get());
         let step = (a.dur / px.max(1.0)).clamp(1.0 / 30.0, 1.0);
         tx.wake_after(std::time::Duration::from_secs_f64(step));
+    }
+    if let Some(text) = s.pending_copy.take() {
+        tx.copy(text);
+    }
+    if s.palette_poll() {
+        changed = true;
+    }
+    if s.sleep.is_some() {
+        let before = s.sleep;
+        let label = s.sleep_label();
+        if let Some(dt) = s.sleep_tick() {
+            tx.wake_after(std::time::Duration::from_secs_f64(dt));
+        }
+        changed |= s.sleep != before || s.sleep_label() != label;
+    }
+    // Lyrics follow the song: the line being sung lights up and glides to the middle, and the
+    // next frame comes when the next line starts, not every second.
+    if s.now_playing && s.show_lyrics {
+        let (line, next) = s.lyric_at_now();
+        if line != s.lyric_line {
+            s.lyric_line = line;
+            changed = true;
+        }
+        let song = s.queue.current_item().map(|i| i.song.id.clone()).unwrap_or_default();
+        let synced = s.lyrics.get(&song).and_then(|l| l.ready()).is_some_and(|l| l.as_ref().is_some_and(|l| l.synced && !l.line.is_empty()));
+        let target = (song, line.unwrap_or(0));
+        if !synced {
+            s.lyric_scrolled = None;
+        } else if s.lyric_scrolled.as_ref() != Some(&target) {
+            // The first reveal after the panel opens jumps; later ones glide.
+            if s.lyric_scrolled.is_none() {
+                tx.scroll_center_in_instant("lyrics-scroll", format!("lyric-{}", target.1));
+            } else {
+                tx.scroll_center_in("lyrics-scroll", format!("lyric-{}", target.1));
+            }
+            s.lyric_scrolled = Some(target);
+        }
+        if let Some(dt) = next.filter(|_| s.player.anchor.playing) {
+            tx.wake_after(std::time::Duration::from_secs_f64(dt.max(0.02)));
+        }
+    } else {
+        s.lyric_scrolled = None;
     }
     if !s.media_ready {
         s.media_ready = true;

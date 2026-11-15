@@ -13,8 +13,11 @@
 
 pub mod convert;
 pub mod decode;
+pub mod eq;
 pub mod output;
 pub mod source;
+#[cfg(target_os = "windows")]
+pub mod wasapi;
 #[cfg(test)]
 mod tests;
 
@@ -43,6 +46,9 @@ pub struct TrackRequest {
     pub gain: f32,
     /// Seconds, from the server, until the decoder knows better.
     pub duration: f64,
+    /// The song before may fade into this one (when crossfading is on); false keeps the join
+    /// gapless, as within an album.
+    pub crossfade: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -99,6 +105,9 @@ enum Cmd {
     Volume(f32),
     Device(Option<String>),
     MatchRate(bool),
+    Eq(crate::config::EqSettings),
+    Crossfade(f64),
+    Exclusive(bool),
 }
 
 pub struct Engine {
@@ -170,6 +179,18 @@ impl Engine {
     pub fn set_match_rate(&self, on: bool) {
         self.send(Cmd::MatchRate(on));
     }
+    /// The headphone EQ, heard at once.
+    pub fn set_eq(&self, eq: crate::config::EqSettings) {
+        self.send(Cmd::Eq(eq));
+    }
+    /// Seconds songs overlap by where the app allows it (0: gapless).
+    pub fn set_crossfade(&self, secs: f64) {
+        self.send(Cmd::Crossfade(secs));
+    }
+    /// Windows: the device in exclusive mode, at each song's rate.
+    pub fn set_exclusive(&self, on: bool) {
+        self.send(Cmd::Exclusive(on));
+    }
     pub fn status(&self) -> Status {
         self.status.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
@@ -188,6 +209,18 @@ struct Decoding {
     dec: TrackDecoder,
     dl: Download,
     conv: Converter,
+}
+
+/// The next song fading in over the end of the current one.
+struct Xfade {
+    next: Decoding,
+    /// The next song's samples, converted, not mixed in yet.
+    buf: Vec<f32>,
+    /// Frames of the fade done, and in all.
+    done: u64,
+    total: u64,
+    /// The next song's decoder reached its end (a song shorter than the fade).
+    ended: bool,
 }
 
 /// A song in the ring: from sample `at` of the output on, starting at the song's `start` s.
@@ -222,6 +255,11 @@ struct Worker {
     pending: Vec<f32>,
     pending_at: usize,
     scratch: Vec<f32>,
+    xscratch: Vec<f32>,
+    /// A crossfade into this token was tried and can't be (another rate): join gaplessly.
+    xfade_skip: Option<u64>,
+    /// The next song's decoder, opened for a crossfade that couldn't be.
+    opened: Option<(u64, TrackDecoder, Download)>,
     preload: Option<(TrackRequest, Option<(HttpSource, Download)>)>,
     /// Songs after the preloaded one, downloading ahead of time one after another.
     ahead: Vec<(TrackRequest, Option<(HttpSource, Download)>)>,
@@ -234,6 +272,12 @@ struct Worker {
     gain: f32,
     device: Option<String>,
     match_rate: bool,
+    eq: crate::config::EqSettings,
+    /// Seconds songs overlap by, when the request allows it.
+    crossfade: f64,
+    exclusive: bool,
+    /// The next song fading in over the end of this one.
+    xfade: Option<Xfade>,
     started: Option<u64>,
     ended_sent: Option<u64>,
     /// The song that played out last, for the status after the end.
@@ -263,6 +307,9 @@ impl Worker {
             pending: Vec::new(),
             pending_at: 0,
             scratch: Vec::with_capacity(1 << 15),
+            xscratch: Vec::with_capacity(1 << 15),
+            xfade_skip: None,
+            opened: None,
             preload: None,
             ahead: Vec::new(),
             prefetch_failed: Vec::new(),
@@ -272,6 +319,10 @@ impl Worker {
             gain: 1.0,
             device: None,
             match_rate: true,
+            eq: Default::default(),
+            crossfade: 0.0,
+            exclusive: false,
+            xfade: None,
             started: None,
             ended_sent: None,
             last_segment: None,
@@ -370,6 +421,19 @@ impl Worker {
                     self.reopen_here();
                 }
             }
+            Cmd::Eq(eq) => {
+                if let Some(o) = &self.output {
+                    o.shared.eq.set(&eq);
+                }
+                self.eq = eq;
+            }
+            Cmd::Crossfade(secs) => self.crossfade = secs.max(0.0),
+            Cmd::Exclusive(on) => {
+                if self.exclusive != on {
+                    self.exclusive = on;
+                    self.reopen_here();
+                }
+            }
             Cmd::MatchRate(on) => {
                 if self.match_rate != on {
                     self.match_rate = on;
@@ -419,7 +483,7 @@ impl Worker {
     fn open(&mut self, req: &TrackRequest) -> Result<(TrackDecoder, Download), String> {
         let (src, dl) = match self.take_prefetched(req) {
             Some(s) => s,
-            None => HttpSource::open(self.agent.clone(), req.url.clone(), self.store_dir().as_deref(), Duration::from_secs(20)).map_err(|e| e.to_string())?,
+            None => HttpSource::open_any(self.agent.clone(), &req.url, self.store_dir().as_deref(), Duration::from_secs(20)).map_err(|e| e.to_string())?,
         };
         self.set_current_dl(Some(dl.clone()));
         match TrackDecoder::open(Box::new(src), &req.ext) {
@@ -440,6 +504,12 @@ impl Worker {
         if let Some(d) = self.decoding.take() {
             d.dl.cancel();
         }
+        if let Some(x) = self.xfade.take() {
+            x.next.dl.cancel();
+        }
+        if let Some((_, _, dl)) = self.opened.take() {
+            dl.cancel();
+        }
         if let Switch::Reopen(d) = std::mem::replace(&mut self.switch, Switch::None) {
             d.dl.cancel();
         }
@@ -454,12 +524,15 @@ impl Worker {
     /// The output for `format`: kept when it already runs at the right rate.
     fn ensure_output(&mut self, format: Format) -> Result<(), String> {
         let want_rate = format.rate;
+        let exclusive = self.exclusive && cfg!(target_os = "windows");
         let keep = self.output.as_ref().is_some_and(|o| {
-            !o.failed() && (!self.match_rate || o.rate == want_rate) && o.channels >= format.channels.min(2) && o.device_matches(self.device.as_deref())
+            !o.failed() && ((!self.match_rate && !exclusive) || o.rate == want_rate) && o.channels >= format.channels.min(2) && o.device_matches(self.device.as_deref())
         });
         if !keep {
             self.output = None;
-            self.output = Some(Output::open(self.device.as_deref(), want_rate, format.channels, self.match_rate, self.gain)?);
+            let out = Output::open(self.device.as_deref(), want_rate, format.channels, self.match_rate || self.exclusive, self.gain, self.exclusive)?;
+            out.shared.eq.set(&self.eq);
+            self.output = Some(out);
         }
         Ok(())
     }
@@ -589,7 +662,7 @@ impl Worker {
                 Some(_) => return,
                 None if self.prefetch_failed.contains(&req.url) => continue,
                 None => {
-                    match HttpSource::open(agent, req.url.clone(), dir.as_deref(), Duration::from_secs(10)) {
+                    match HttpSource::open_any(agent, &req.url, dir.as_deref(), Duration::from_secs(10)) {
                         Ok(opened) => *slot = Some(opened),
                         Err(_) => self.prefetch_failed.push(req.url.clone()),
                     }
@@ -623,6 +696,7 @@ impl Worker {
                 self.begin_after_reopen(next);
                 continue;
             }
+            self.maybe_start_xfade();
             let Some(d) = self.decoding.as_mut() else {
                 // A song lined up after the last one finished decoding, while it still plays.
                 if self.preload.is_some() && !self.segments.is_empty() && self.ended_sent.is_none() {
@@ -639,11 +713,19 @@ impl Worker {
             self.scratch.clear();
             match d.dec.next(&mut self.scratch) {
                 Ok(true) => {
+                    let start = self.pending.len();
                     d.conv.process(&self.scratch, &mut self.pending);
+                    if let Some(x) = self.xfade.as_mut() {
+                        mix_in(x, &mut self.pending[start..], &mut self.xscratch, d.conv.out_channels());
+                    }
                 }
                 Ok(false) => {
                     d.conv.finish(&mut self.pending);
-                    self.next_song();
+                    if self.xfade.is_some() {
+                        self.finish_xfade();
+                    } else {
+                        self.next_song();
+                    }
                 }
                 Err(e) if e.contains("interrupted") => return,
                 Err(e) => {
@@ -662,7 +744,11 @@ impl Worker {
                     }
                     // Play what decoded, then move on as at the end of the song.
                     d.conv.finish(&mut self.pending);
-                    self.next_song();
+                    if self.xfade.is_some() {
+                        self.finish_xfade();
+                    } else {
+                        self.next_song();
+                    }
                 }
             }
         }
@@ -675,10 +761,18 @@ impl Worker {
             return;
         };
         let token = req.token;
-        match self.open(&req) {
+        let opened = match self.opened.take() {
+            Some((t, dec, dl)) if t == token => {
+                self.preload = None;
+                self.set_current_dl(Some(dl.clone()));
+                Ok((dec, dl))
+            }
+            _ => self.open(&req),
+        };
+        match opened {
             Ok((dec, dl)) => {
                 let Some(out) = self.output.as_ref() else { return };
-                let same_rate = !self.match_rate || out.rate == dec.format.rate;
+                let same_rate = (!self.match_rate && !self.exclusive) || out.rate == dec.format.rate;
                 if same_rate && out.channels >= dec.format.channels.min(2) {
                     let conv = Converter::new(dec.format.rate, dec.format.channels, out.rate, out.channels, req.gain);
                     let at = out.written + (self.pending.len() - self.pending_at) as u64;
@@ -691,6 +785,62 @@ impl Worker {
                 }
             }
             Err(message) => self.emit(Event::Failed { token, message }),
+        }
+    }
+
+    /// Near the end of a song, with crossfading on and the next song allowing it: starts
+    /// decoding that one too, to mix in over the current one's last seconds.
+    fn maybe_start_xfade(&mut self) {
+        if self.crossfade <= 0.0 || self.xfade.is_some() || !matches!(self.switch, Switch::None) {
+            return;
+        }
+        let Some(d) = self.decoding.as_ref() else { return };
+        let Some((req, _)) = self.preload.as_ref() else { return };
+        if !req.crossfade || self.xfade_skip == Some(req.token) {
+            return;
+        }
+        let Some(dur) = d.dec.duration_secs() else { return };
+        let left = dur - d.dec.position as f64 / d.dec.format.rate as f64;
+        // Not on a song shorter than the fade, nor when there's barely anything left.
+        if left > self.crossfade || left < 0.5 || dur < self.crossfade * 2.0 {
+            return;
+        }
+        let req = req.clone();
+        let current_dl = d.dl.clone();
+        let Ok((dec, dl)) = self.open(&req) else {
+            self.xfade_skip = Some(req.token);
+            self.set_current_dl(Some(current_dl));
+            return;
+        };
+        self.set_current_dl(Some(current_dl));
+        let Some(out) = self.output.as_ref() else { return };
+        // Mixing needs one output rate; a song wanting the device at another joins after a reopen.
+        if ((self.match_rate || self.exclusive) && out.rate != dec.format.rate) || out.channels < dec.format.channels.min(2) {
+            self.xfade_skip = Some(req.token);
+            // Opened already: the gapless (or reopening) join takes it from here.
+            self.opened = Some((req.token, dec, dl));
+            self.preload = Some((req, None));
+            return;
+        }
+        let conv = Converter::new(dec.format.rate, dec.format.channels, out.rate, out.channels, req.gain);
+        let at = out.written + (self.pending.len() - self.pending_at) as u64;
+        let duration = dec.duration_secs().unwrap_or(req.duration);
+        self.segments.push_back(Segment { req: req.clone(), at, start: 0.0, duration, format: dec.format, dl: dl.clone(), resampling: conv.is_resampling() });
+        let total = (left * out.rate as f64) as u64;
+        self.xfade = Some(Xfade { next: Decoding { req, dec, dl, conv }, buf: Vec::new(), done: 0, total: total.max(1), ended: false });
+    }
+
+    /// The fading-out song ended: the one fading in carries on alone.
+    fn finish_xfade(&mut self) {
+        let Some(x) = self.xfade.take() else { return };
+        self.pending.extend_from_slice(&x.buf);
+        self.decoding = Some(x.next);
+        if x.ended {
+            // It ended inside the fade too.
+            if let Some(d) = self.decoding.as_mut() {
+                d.conv.finish(&mut self.pending);
+            }
+            self.next_song();
         }
     }
 
@@ -788,4 +938,27 @@ impl Worker {
             *s = st;
         }
     }
+}
+
+/// Mixes the next song into `out` (the current song's newest samples) along an equal-power
+/// curve: the current one fades out as the next one fades in.
+fn mix_in(x: &mut Xfade, out: &mut [f32], scratch: &mut Vec<f32>, channels: usize) {
+    let channels = channels.max(1);
+    while x.buf.len() < out.len() && !x.ended {
+        scratch.clear();
+        match x.next.dec.next(scratch) {
+            Ok(true) => x.next.conv.process(scratch, &mut x.buf),
+            Ok(false) | Err(_) => x.ended = true,
+        }
+    }
+    let total = x.total as f32;
+    for (i, s) in out.iter_mut().enumerate() {
+        let t = ((x.done + (i / channels) as u64) as f32 / total).min(1.0);
+        let (fade_in, fade_out) = (t * std::f32::consts::FRAC_PI_2).sin_cos();
+        let next = x.buf.get(i).copied().unwrap_or(0.0);
+        *s = *s * fade_out + next * fade_in;
+    }
+    x.done += (out.len() / channels) as u64;
+    let used = out.len().min(x.buf.len());
+    x.buf.drain(..used);
 }

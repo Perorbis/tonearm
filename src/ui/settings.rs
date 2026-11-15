@@ -2,11 +2,10 @@
 
 use rune::{Color, Cursor, El, PopupItem, PopupMenu, Tx, col, el, row, text};
 
-use super::pages::page_header;
 use super::theme::{PAGE_PAD, Theme, ty};
 use super::widgets;
 use crate::app::App;
-use crate::config::{ART_BUDGETS_MB, PREFETCH_COUNTS, ReplayGainMode, ThemePref};
+use crate::config::{ART_BUDGETS_MB, CROSSFADES, PREFETCH_COUNTS, ReplayGainMode, ThemePref, Transcode};
 
 /// "40 MB", "1 GB", "1.5 GB".
 pub fn fmt_mb(mb: u32) -> String {
@@ -30,7 +29,7 @@ pub fn fmt_bytes(b: u64) -> String {
     }
 }
 
-fn switch(key: &str, on: bool, t: &Theme) -> El {
+pub fn switch(key: &str, on: bool, t: &Theme) -> El {
     el().key(key)
         .size(38.0, 22.0)
         .radius(11.0)
@@ -84,16 +83,38 @@ fn section(title: &str, t: &Theme) -> El {
     text(title.to_string()).font(ty::CAPTION).color(t.text3).mt(28.0).mb(4.0)
 }
 
-pub fn view(s: &App, t: &Theme, w: f32) -> El {
-    let inner = (w - PAGE_PAD * 2.0).min(760.0);
-    let st = &s.player.status;
-    let mut c = col().w(inner).px(0.0);
+/// The width of the settings column, centred on the page.
+pub fn column_width(page_w: f32) -> f32 {
+    (page_w - PAGE_PAD * 2.0).clamp(280.0, 720.0)
+}
 
-    let (user, server) = s.client.as_ref().map(|c| (c.credentials().user.clone(), c.credentials().server.clone())).unwrap_or_default();
-    c = c.child(section("ACCOUNT", t)).child(setting(
-        &format!("{user} on {server}"),
-        &if s.server_name.is_empty() { "Connected".to_string() } else { format!("Connected to {}", s.server_name) },
-        widgets::pill("sign-out", "Sign out", None, false, t).on_press(|s: &mut App| s.sign_out()),
+pub fn view(s: &App, t: &Theme, w: f32) -> El {
+    let inner = column_width(w);
+    let st = &s.player.status;
+    let mut c = col().w(inner).child(text("Settings").font(ty::DISPLAY).color(t.text).mt(8.0));
+
+    c = c.child(section("SERVERS", t));
+    for a in &s.settings.accounts {
+        let current = a.server == s.settings.server && a.user == s.settings.user;
+        let detail = if current {
+            if s.server_name.is_empty() { "In use".to_string() } else { format!("In use · {}", s.server_name) }
+        } else if a.name.is_empty() {
+            "Signed in".to_string()
+        } else {
+            a.name.clone()
+        };
+        let (sv, us) = (a.server.clone(), a.user.clone());
+        let control = if current {
+            widgets::pill("sign-out", "Sign out", None, false, t).on_press(|s: &mut App| s.sign_out())
+        } else {
+            widgets::pill(&format!("switch-{}", a.tag()), "Switch", None, false, t).on_press(move |s: &mut App| s.switch_account(&sv, &us))
+        };
+        c = c.child(setting(&a.label(), &detail, control, t));
+    }
+    c = c.child(setting(
+        "Another server",
+        "Sign in to more Navidrome servers and switch between them; each keeps its own queue on the server.",
+        widgets::pill("add-server", "Add server", None, false, t).on_press(|s: &mut App| s.add_account()),
         t,
     ));
 
@@ -116,6 +137,75 @@ pub fn view(s: &App, t: &Theme, w: f32) -> El {
             })),
         t,
     ));
+    let tc = s.settings.transcode;
+    let mut qualities: Vec<(String, String)> = vec![("original".into(), "Original".into())];
+    qualities.extend(Transcode::CHOICES.iter().map(|t| (t.id(), t.label())));
+    c = c.child(setting(
+        "Streaming quality",
+        &match tc {
+            None => "Original plays every file as it is on the server, bit for bit. Pick a transcode to use less data on mobile internet or a slow connection.".to_string(),
+            Some(tc) => format!(
+                "The server converts songs to {} as they stream: about {} MB an hour instead of up to 300 MB for lossless files. Applies from the next song; needs the server's {} transcoding (Navidrome has it by default).",
+                tc.label(),
+                tc.mb_per_hour(),
+                tc.format.label()
+            ),
+        },
+        picker("quality-picker", &tc.map_or("original".to_string(), |t| t.id()), t, qualities, |s, id| s.set_transcode(Transcode::from_id(id))),
+        t,
+    ));
+    let metered = s.settings.metered;
+    let mut mq: Vec<(String, String)> = vec![("same".into(), "Same as above".into())];
+    mq.extend(Transcode::CHOICES.iter().map(|t| (t.id(), t.label())));
+    c = c.child(setting(
+        "On mobile internet",
+        &format!(
+            "Used automatically on a metered connection: a phone's hotspot, mobile data, or a network marked metered. {}",
+            if s.metered { "You're on one now." } else { "You're not on one now." }
+        ),
+        picker("metered-picker", &metered.map_or("same".to_string(), |t| t.id()), t, mq, |s, id| {
+            s.settings.metered = Transcode::from_id(id);
+            s.save_settings();
+            if s.metered {
+                s.preload_next();
+            }
+        }),
+        t,
+    ));
+    let xf = s.settings.crossfade;
+    c = c.child(setting(
+        "Crossfade",
+        "Overlaps the end of a song with the start of the next. Never within an album, so live records and mixes stay gapless.",
+        picker("crossfade-picker", &xf.to_string(), t, CROSSFADES.iter().map(|n| (n.to_string(), if *n == 0 { "Off".to_string() } else { format!("{n} seconds") })).collect(), |s, id| {
+            if let Ok(n) = id.parse::<u32>() {
+                s.settings.crossfade = n;
+                s.engine.set_crossfade(n as f64);
+                s.save_settings();
+                s.preload_next();
+            }
+        }),
+        t,
+    ));
+    let eq = &s.settings.eq;
+    c = c.child(setting(
+        "Headphone EQ",
+        &if eq.active() { format!("On: {}", if eq.name.is_empty() { "custom" } else { &eq.name }) } else if eq.filters.is_empty() { "Correct your headphones' sound with AutoEq's measurements.".to_string() } else { format!("Off ({})", eq.name) },
+        widgets::pill("open-eq", "Open EQ", None, false, t).on_press(|s: &mut App| s.open_eq()),
+        t,
+    ));
+    if cfg!(target_os = "windows") {
+        let ex = s.settings.exclusive;
+        c = c.child(setting(
+            "Exclusive mode",
+            "Takes the output device for Tonearm alone and opens it at each song's sample rate, past the Windows mixer: bit-perfect, but other apps can't play sound meanwhile. Falls back to shared mode when the device refuses.",
+            switch("exclusive", ex, t).on_press(|s: &mut App| {
+                s.settings.exclusive = !s.settings.exclusive;
+                s.engine.set_exclusive(s.settings.exclusive);
+                s.save_settings();
+            }),
+            t,
+        ));
+    }
     let match_rate = s.settings.match_rate;
     c = c.child(setting(
         "Match the device to each song's sample rate",
@@ -212,6 +302,24 @@ pub fn view(s: &App, t: &Theme, w: f32) -> El {
         t,
     ));
 
+    c = c.child(section("DOWNLOADS", t));
+    let oq = s.settings.offline_quality;
+    let mut oqs: Vec<(String, String)> = vec![("original".into(), "Original files".into())];
+    oqs.extend(Transcode::CHOICES.iter().map(|t| (t.id(), t.label())));
+    c = c.child(setting(
+        "Download quality",
+        &format!(
+            "What albums and playlists you download are kept as. {} on disk now, in {}.",
+            fmt_bytes(s.offline.bytes()),
+            if s.offline.is_empty() { "no downloads".to_string() } else { format!("{} albums and {} playlists", s.offline.index.albums.len(), s.offline.index.playlists.len()) }
+        ),
+        picker("offline-quality", &oq.map_or("original".to_string(), |t| t.id()), t, oqs, |s, id| {
+            s.settings.offline_quality = Transcode::from_id(id);
+            s.save_settings();
+        }),
+        t,
+    ));
+
     c = c.child(section("MEMORY", t));
     let budget = s.settings.art_memory_mb;
     let mut budgets: Vec<(String, String)> = ART_BUDGETS_MB.iter().map(|mb| (mb.to_string(), fmt_mb(*mb))).collect();
@@ -263,7 +371,13 @@ pub fn view(s: &App, t: &Theme, w: f32) -> El {
         }),
         t,
     ));
-    c = c.child(text(format!("Tonearm {} · native, built with Rune", env!("CARGO_PKG_VERSION"))).font(ty::SMALL).color(t.text3).mt(28.0));
+    c = c.child(section("ABOUT", t));
+    c = c.child(setting(
+        &format!("Tonearm {}", env!("CARGO_PKG_VERSION")),
+        "The open-source software Tonearm is built on, and the notices its licenses ask to show.",
+        widgets::pill("licenses", "Open-source licenses", None, false, t).on_press(|s: &mut App| s.navigate(crate::app::Route::Licenses)),
+        t,
+    ));
 
-    col().w_full().pb(48.0).child(page_header("Settings", None, None, t)).child(el().px(PAGE_PAD).child(c))
+    col().w_full().pb(48.0).px(PAGE_PAD).items_center().child(c)
 }

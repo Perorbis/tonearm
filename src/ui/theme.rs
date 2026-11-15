@@ -130,6 +130,12 @@ pub mod ty {
 }
 
 pub const SIDEBAR_W: f32 = 236.0;
+/// The sidebar as a rail of icons, in narrow windows.
+pub const RAIL_W: f32 = 68.0;
+/// Windows narrower than this get the rail instead of the full sidebar.
+pub const COMPACT_W: f32 = 1080.0;
+/// The narrowest the page may get beside the queue; narrower, the queue floats over it.
+pub const MIN_PAGE_W: f32 = 560.0;
 pub const QUEUE_W: f32 = 340.0;
 pub const PLAYER_H: f32 = 84.0;
 pub const TOPBAR_H: f32 = 52.0;
