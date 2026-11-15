@@ -23,6 +23,7 @@ lipo -create \
   -output "$APP/Contents/MacOS/tonearm"
 sed "s/__VERSION__/$VERSION/g" packaging/macos/Info.plist > "$APP/Contents/Info.plist"
 cp packaging/Tonearm.icns "$APP/Contents/Resources/Tonearm.icns"
+cp packaging/THIRD-PARTY-LICENSES.txt "$APP/Contents/Resources/THIRD-PARTY-LICENSES.txt"
 printf 'APPL????' > "$APP/Contents/PkgInfo"
 
 if [[ -n "${SIGN_IDENTITY:-}" ]]; then

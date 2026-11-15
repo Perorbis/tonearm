@@ -12,6 +12,14 @@ Electron.
 - **Original quality.** Songs stream untouched (`format=raw`, no transcoding) and decode
   losslessly: FLAC, ALAC, WAV, AIFF, MP3, AAC, Vorbis and Opus. 16- and 24-bit samples convert to
   32-bit float exactly.
+- **Or less data, when you want it.** Settings → Streaming quality has the server transcode to
+  Opus (192 to 64 kbps) or MP3 (320 to 128 kbps): Opus at 128 kbps is about 58 MB an hour
+  instead of up to 300 MB for lossless files. **On mobile internet it switches by itself**
+  (Opus 128 kbps by default): macOS and Windows say when a connection is metered (a phone's
+  hotspot, mobile data, a capped network), and Tonearm streams the smaller format until it isn't.
+- **Bit-perfect on Windows too:** exclusive mode (Settings, Windows) takes the device for
+  Tonearm alone and opens it at each song's rate and bit depth, past the Windows mixer; when the
+  device refuses, it falls back to shared mode.
 - **Bit-perfect where the hardware allows.** On macOS the output device switches to each song's
   sample rate (44.1, 48, 96, 192 kHz…), so nothing is resampled; at 100% volume with ReplayGain
   off, the samples reach the DAC as they are in the file. The player bar's dot turns green and
@@ -21,10 +29,29 @@ Electron.
   sample: live albums and DJ mixes play without a gap, encoder delay and padding are trimmed.
 - **Little memory, or as much as you like.** Downloads go to a temporary file, not to memory,
   so a 200 MB hi-res FLAC costs kilobytes of RAM; the audio ring holds ¾ s. Cover art is fetched
-  at the size it's shown, cached on disk and held in memory under a budget (40 MB by default, up
-  to 8 GB in Settings). Settings can also stream songs into memory instead of disk, and download
+  at the size it's shown, cached on disk (up to 500 MB, the least recently used go first) and
+  held in memory under a budget (40 MB by default, up to 8 GB in Settings). Settings can also stream songs into memory instead of disk, and download
   the next 1 to 50 songs ahead. Lists build only the rows on screen, and an idle window draws
   nothing.
+- **Offline downloads:** download an album or a playlist (the button on its page, or its menu)
+  to keep it on disk, as the original files or as Opus to save space. Downloads play from disk
+  before the network, and when the server can't be reached Tonearm opens on them.
+- **Crossfade** (2 to 12 seconds), never between songs of the same album, so live records and
+  mixes stay gapless.
+- **Headphone EQ:** search 5,000+ headphones and earphones measured by
+  [AutoEq](https://github.com/jaakkopasanen/AutoEq) and apply the correction, pick a built-in
+  preset, or import a ParametricEQ.txt; it runs in the audio callback, so changes are heard at
+  once, and off it touches nothing.
+- **Sleep timer:** stop after 15 minutes to 1½ hours (fading out), or at the end of the song or
+  the album.
+- **Several servers:** sign in to more than one Navidrome and switch between them in Settings or
+  quick navigation.
+- **Quick navigation** (<kbd>⌘/Ctrl</kbd>+<kbd>K</kbd>): type to jump to any page, playlist,
+  album, artist or song, switch servers, or run an action (play, shuffle, sleep timer…).
+- **Drag and drop:** drag a song by its grip (or an album by its cover) onto a playlist in the
+  sidebar or into the queue; reorder the queue, and a playlist in its own order.
+- **Share links:** "Copy Share Link" on a song, album or playlist makes a public link with the
+  server (Navidrome needs `ND_ENABLESHARING=true`).
 - **Your library:** Home (continue listening, recently played and added, most played, favorites,
   discover), Albums (nine sorts, infinite scroll), Artists (with radio, top songs, similar
   artists and biography), Songs, Genres, Favorites and Playlists.
@@ -42,8 +69,12 @@ Electron.
 - **Statistics:** the library in numbers (albums, artists, songs, hours, plays), the most played
   albums and artists, albums by decade, the biggest genres, this session's listening, and where
   memory and disk go.
-- **Now Playing:** the cover large on a wash of its colours, with synced lyrics (click a line to
-  jump to it) or what's up next.
+- **Now Playing:** the cover large on a wash of its colours, with synced lyrics that follow
+  the song (click a line to jump to it) or what's up next.
+- **Fits any window:** below about 1080 points wide the sidebar becomes a rail of icons (search
+  moves to the top bar, playlists into a menu), the queue floats over the page instead of
+  squeezing it, the player bar drops the format readout, and Now Playing sizes the cover to the
+  height there is.
 - **Looks like the music:** the accent colour follows the cover that plays; light and dark
   themes follow the system.
 - **System integration:** media keys, Now Playing in macOS Control Center, the Windows media
@@ -53,7 +84,7 @@ Electron.
 
 Keys: <kbd>Space</kbd> play/pause, <kbd>⌘/Ctrl</kbd>+<kbd>←</kbd>/<kbd>→</kbd> previous/next,
 <kbd>←</kbd>/<kbd>→</kbd> seek 10 s, <kbd>⌘/Ctrl</kbd>+<kbd>↑</kbd>/<kbd>↓</kbd> volume,
-<kbd>⌘/Ctrl</kbd>+<kbd>F</kbd> search, <kbd>⌘/Ctrl</kbd>+<kbd>L</kbd> Now Playing,
+<kbd>⌘/Ctrl</kbd>+<kbd>F</kbd> search, <kbd>⌘/Ctrl</kbd>+<kbd>K</kbd> quick navigation, <kbd>⌘/Ctrl</kbd>+<kbd>L</kbd> Now Playing,
 <kbd>⌘/Ctrl</kbd>+<kbd>[</kbd>/<kbd>]</kbd> back/forward, <kbd>⌘/Ctrl</kbd>+<kbd>R</kbd> refresh,
 <kbd>⌘/Ctrl</kbd>+<kbd>,</kbd> settings. Double-click a song to play it with the list around it;
 right-click anything for more.
@@ -101,6 +132,23 @@ For development, `cargo run` opens the window on macOS, Windows or Linux.
 | Cover art: disk cache, memory budget, dominant colour | `src/art.rs` |
 | Views: pages, player, Now Playing, settings | `src/ui/` |
 | Media keys and system Now Playing (souvlaki) | `src/media.rs` |
+| Crossfade (in the engine), headphone EQ (in the device callback) | `src/audio/mod.rs`, `src/audio/eq.rs` |
+| Windows exclusive mode (WASAPI) | `src/audio/wasapi.rs` |
+| Metered-connection detection (Network.framework, Windows connection cost) | `src/network.rs` |
+| Offline downloads | `src/offline.rs`, `src/app/downloads.rs` |
+| Quick navigation, sleep timer, drag and drop, EQ presets | `src/app/palette.rs`, `sleep.rs`, `drag.rs`, `eq.rs` |
+
+## Licenses
+
+Settings → About → Open-source licenses shows the notices of the components compiled into the
+app whose licenses require them (MIT, BSD, ISC, Apache-2.0, MPL-2.0, Unicode, CDLA, and the
+Inter typeface's OFL); components a license-free option covers (Zlib, CC0, Unlicense, BSL…) are
+left out. The same text ships as `THIRD-PARTY-LICENSES.txt` in the app bundle and the Windows zip.
+After changing dependencies, regenerate both (CI fails while they're out of date):
+
+```sh
+python3 packaging/licenses.py
+```
 
 ## Tests
 

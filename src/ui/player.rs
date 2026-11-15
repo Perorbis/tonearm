@@ -8,7 +8,7 @@ use super::icons;
 use super::theme::{PLAYER_H, QUEUE_W, Theme, ty};
 use super::widgets::{self, ListRef, RowCtx, track_row};
 use crate::app::playback::{BAR_H, BIG_BAR_H, fmt_time};
-use crate::app::{App, Load, Route};
+use crate::app::{App, KNOB, Load, Progress, Route, SEEK_AREA_H};
 use crate::art;
 use crate::queue::Repeat;
 use crate::subsonic::StarKind;
@@ -47,8 +47,18 @@ fn seek_bar(s: &App, key: &str, big: bool, t: &Theme) -> El {
             }
         })
         .child(fill);
-    let knob = scrub.map(|f| el().size(12.0, 12.0).radius(6.0).fill(Color::WHITE).shadow(1.0, 4.0, Color::BLACK.alpha(0.4)).absolute(progress.width * f - 6.0 + 0.0, (h - 12.0) / 2.0));
-    let mut area = el().key(key.to_string()).h(16.0).grow(1.0).center_y().cursor(Cursor::Pointer).hover_group().role("slider").label("Position");
+    // The knob sits on the bar, centred in the taller strip: shown while hovering, and under the
+    // pointer while scrubbing.
+    let knob_base = el().size(KNOB, KNOB).radius(KNOB / 2.0).fill(Color::WHITE).shadow(1.0, 4.0, Color::BLACK.alpha(0.4));
+    let knob = match scrub {
+        Some(f) => {
+            let [x, y, _, _] = Progress::knob_at(progress.width * f, progress.width);
+            knob_base.absolute(x, y)
+        }
+        None if dur > 0.0 => knob_base.absolute(0.0, 0.0).live_rect(&progress.knob).group_opacity(0.0, 1.0),
+        None => el(),
+    };
+    let mut area = el().key(key.to_string()).h(SEEK_AREA_H).grow(1.0).center_y().cursor(Cursor::Pointer).hover_group().role("slider").label("Position");
     area = area
         .range_value(s.player.position, 0.0, dur.max(1.0))
         .on_drag(move |s: &mut App, d: &mut Drag, tx| {
@@ -67,10 +77,8 @@ fn seek_bar(s: &App, key: &str, big: bool, t: &Theme) -> El {
                 }
             }
         })
-        .child(track);
-    if let Some(k) = knob {
-        area = area.child(k);
-    }
+        .child(track)
+        .child(knob);
     let elapsed = match scrub {
         Some(f) => text(fmt_time(f as f64 * dur)),
         None => text(fmt_time(s.player.position)).live_text(&s.player.elapsed),
@@ -137,12 +145,18 @@ pub fn signal_path(s: &App, t: &Theme) -> El {
     let song = &item.song;
     let rg = s.settings.replay_gain != crate::config::ReplayGainMode::Off;
     let vol = if s.player.muted { 0.0 } else { s.player.volume };
-    let perfect = st.token.is_some() && st.bit_perfect(vol, rg);
+    let transcode = st.token.and_then(|tok| s.player.transcodes.get(&tok)).copied();
+    let eq = s.settings.eq.active();
+    let perfect = st.token.is_some() && transcode.is_none() && !eq && st.bit_perfect(vol, rg);
     if s.player.loading {
         return row().key("signal").gap(6.0).center_y().px(8.0).h(24.0).child(text("Loading…").font(ty::NUM).color(t.text3).looping(rune::LoopSpec::opacity(1.2, 0.0, 0.35, 1.0)));
     }
     let (dot, label) = if st.token.is_none() {
         (t.text3, String::new())
+    } else if let Some(tc) = transcode {
+        (t.text3, format!("Transcoded by the server to {} (Settings → Streaming quality)", tc.label()))
+    } else if eq {
+        (t.text3, format!("Headphone EQ: {}", if s.settings.eq.name.is_empty() { "on" } else { &s.settings.eq.name }))
     } else if perfect {
         (t.good, "Bit-perfect".to_string())
     } else if st.resampling {
@@ -170,8 +184,8 @@ pub fn signal_path(s: &App, t: &Theme) -> El {
         .radius(12.0)
         .help(detail)
         .child(el().size(6.0, 6.0).radius(3.0).fill(dot))
-        .child(text(song.codec()).font(ty::BADGE).color(t.text2))
-        .child(text(short_quality(song)).font(ty::NUM).color(t.text3))
+        .child(text(transcode.map_or_else(|| song.codec(), |tc| tc.format.label().to_uppercase())).font(ty::BADGE).color(t.text2))
+        .child(text(transcode.map_or_else(|| short_quality(song), |tc| format!("{}k", tc.bit_rate))).font(ty::NUM).color(t.text3))
 }
 
 fn short_quality(song: &crate::subsonic::Song) -> String {
@@ -185,14 +199,14 @@ fn short_quality(song: &crate::subsonic::Song) -> String {
     }
 }
 
-fn volume(s: &App, t: &Theme) -> El {
+fn volume(s: &App, t: &Theme, slider_w: f32) -> El {
     let v = if s.player.muted { 0.0 } else { s.player.volume };
     let ic = if v == 0.0 { &icons::MUTE } else if v < 0.5 { &icons::VOLUME_LOW } else { &icons::VOLUME };
     row()
         .gap(4.0)
         .center_y()
         .child(widgets::icon_button("mute", ic, 15.0, t.text2, t, if s.player.muted { "Unmute" } else { "Mute" }).on_press(|s: &mut App| s.toggle_mute()))
-        .child(widgets::slider("volume", v, 96.0, t, "Volume", |s: &mut App, v, done| s.set_volume(v, done)))
+        .child(widgets::slider("volume", v, slider_w, t, "Volume", |s: &mut App, v, done| s.set_volume(v, done)))
 }
 
 pub fn player_bar(s: &App, t: &Theme, w: f32) -> El {
@@ -233,14 +247,16 @@ pub fn player_bar(s: &App, t: &Theme, w: f32) -> El {
         }
         None => row().gap(12.0).center_y().child(el().size(54.0, 54.0).radius(6.0).fill(t.field).center().child(icon(&icons::SONGS, 20.0).color(t.text3))).child(text("Nothing playing").font(ty::BODY).color(t.text3)),
     };
-    let side = ((w - 560.0) / 2.0).clamp(220.0, 360.0);
-    let center = col().grow(1.0).min_w(260.0).max_w(640.0).gap(4.0).items_center().child(transport(s, t, false)).child(seek_bar(s, "seek", false, t));
-    let right = row()
-        .w(side)
-        .gap(2.0)
-        .center_y()
-        .justify_end()
-        .child(signal_path(s, t))
+    // Narrow windows drop the format readout (Now Playing still shows it) and shorten the
+    // volume slider before anything gets squeezed.
+    let side = ((w - 520.0) / 2.0).clamp(180.0, 360.0);
+    let center = col().grow(1.0).min_w(240.0).max_w(640.0).gap(4.0).items_center().child(transport(s, t, false)).child(seek_bar(s, "seek", false, t));
+    let mut right = row().w(side).gap(2.0).center_y().justify_end();
+    if side >= 300.0 {
+        right = right.child(signal_path(s, t));
+    }
+    let right = right
+        .child(sleep_button(s, t, side >= 300.0))
         .child(widgets::icon_button("lyrics", &icons::LYRICS, 15.0, if s.show_lyrics && s.now_playing { t.accent } else { t.text2 }, t, "Lyrics").on_press(|s: &mut App| {
             s.show_lyrics = !(s.show_lyrics && s.now_playing);
             s.now_playing = true;
@@ -253,7 +269,7 @@ pub fn player_bar(s: &App, t: &Theme, w: f32) -> El {
             s.settings.show_queue = s.show_queue;
             s.save_settings();
         }))
-        .child(volume(s, t));
+        .child(volume(s, t, if side >= 250.0 { 96.0 } else { 64.0 }));
     row()
         .key("player")
         .w_full()
@@ -268,14 +284,66 @@ pub fn player_bar(s: &App, t: &Theme, w: f32) -> El {
         .child(right)
 }
 
+/// The sleep timer: a menu of when to stop, and the time left while it runs.
+fn sleep_button(s: &App, t: &Theme, room: bool) -> El {
+    use crate::config::SleepAt;
+    let label = s.sleep_label();
+    let on = label.is_some();
+    let mut b = row()
+        .key("sleep")
+        .h(28.0)
+        .px(6.0)
+        .gap(4.0)
+        .center_y()
+        .radius(14.0)
+        .hover(t.hover)
+        .cursor(Cursor::Pointer)
+        .role("button")
+        .label("Sleep timer")
+        .help(label.clone().map_or("Sleep timer".to_string(), |l| format!("Sleep timer: {l}")))
+        .on_press_tx(|s: &mut App, tx: &mut rune::Tx| {
+            let mut menu = rune::PopupMenu::new();
+            for (id, l) in [("15", "15 minutes"), ("30", "30 minutes"), ("45", "45 minutes"), ("60", "1 hour"), ("90", "1½ hours"), ("song", "End of this song"), ("album", "End of this album")] {
+                menu = menu.item(rune::PopupItem::new(id, l));
+            }
+            if s.sleep.is_some() {
+                menu = menu.separator().item(rune::PopupItem::new("off", "Turn off"));
+            }
+            tx.popup_menu(menu, "sleep", |s: &mut App, picked, _| match picked {
+                Some("off") => s.set_sleep(None),
+                Some("song") => s.set_sleep(Some(SleepAt::EndOfSong)),
+                Some("album") => s.set_sleep(Some(SleepAt::EndOfAlbum)),
+                Some(m) => {
+                    if let Ok(m) = m.parse::<f64>() {
+                        let at = s.clock + m * 60.0;
+                        s.set_sleep(Some(SleepAt::Time(at)));
+                    }
+                }
+                None => {}
+            });
+        })
+        .child(icon(&icons::MOON, 15.0).color(if on { t.accent } else { t.text2 }));
+    if let (Some(l), true) = (label, room) {
+        b = b.child(text(l).font(ty::NUM).color(t.accent));
+    }
+    b
+}
+
 /// Now Playing: the cover large on a wash of its colours, the controls, and lyrics or what's next.
-pub fn now_playing(s: &App, t: &Theme, w: f32, h: f32) -> El {
+/// `chrome` is what the window's own controls take of the top-right corner (the Windows caption
+/// buttons), kept clear.
+pub fn now_playing(s: &App, t: &Theme, w: f32, h: f32, chrome: rune::ChromeInsets) -> El {
     let Some(item) = s.queue.current_item() else {
         return col().key("now-playing").w_full().h_full().center().fill(t.bg).child(widgets::empty(t, "Nothing playing", "Pick an album or a song to start."));
     };
     let song = &item.song;
     let tint = s.art.tint(&song.cover_art);
-    let size = ((h - 330.0).min(w * 0.4)).clamp(200.0, 540.0);
+    // The cover takes what the controls under it and the bar above leave, so everything fits a
+    // short window; the details under it keep a readable width even when the cover is small.
+    let compact = h < 620.0;
+    let below = if compact { 250.0 } else { 288.0 };
+    let size = (h - below - 100.0).min(w * 0.4).clamp(120.0, 540.0);
+    let info_w = size.max(300.0).min(w - 112.0);
     let px = art::bucket(size, s.scale.get()).min(800);
     let backdrop = match s.art.get(s.client.as_ref(), &song.cover_art, art::BACKDROP).filter(|i| i.is_ready()) {
         Some(img) => el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).pixels_fit(img.pixels(), SurfaceFit::Fill).opacity(if t.dark { 0.6 } else { 0.5 }),
@@ -294,11 +362,11 @@ pub fn now_playing(s: &App, t: &Theme, w: f32, h: f32) -> El {
     let starred = s.is_starred(&song.id, song.is_starred());
     let sid = song.id.clone();
     let info = col()
-        .w(size)
+        .w(info_w)
         .gap(4.0)
         .child(
             row()
-                .w(size)
+                .w(info_w)
                 .center_y()
                 .gap(10.0)
                 .child(
@@ -321,16 +389,26 @@ pub fn now_playing(s: &App, t: &Theme, w: f32, h: f32) -> El {
         .child(
             text(song.album.clone()).font(ty::BODY).color(t.text3).truncate().cursor(Cursor::Pointer).on_press(move |s: &mut App| s.navigate(Route::Album(album_id.clone()))),
         )
-        .child(el().h(14.0))
+        .child(el().h(if compact { 6.0 } else { 14.0 }))
         .child(seek_bar(s, "big-seek", true, t))
-        .child(row().w(size).justify_center().mt(10.0).child(transport(s, t, true)))
-        .child(row().w(size).justify_center().mt(12.0).child(widgets::quality_badge(song, t)));
-    let left = col().gap(28.0).items_center().child(big_cover).child(info);
-    let side_w = (w - size - 160.0).clamp(0.0, 520.0);
-    let mut stage = row().w_full().h_full().px(56.0).pt(36.0).gap(72.0).center();
-    stage = stage.child(left);
+        .child(row().w(info_w).justify_center().mt(if compact { 4.0 } else { 10.0 }).child(transport(s, t, true)))
+        .child(row().w(info_w).justify_center().mt(if compact { 6.0 } else { 12.0 }).child(widgets::quality_badge(song, t)))
+        .child(match s.player.status.token.and_then(|tok| s.player.transcodes.get(&tok)) {
+            Some(tc) => row().w(info_w).justify_center().mt(4.0).child(text(format!("Streaming as {}", tc.label())).font(ty::SMALL).color(t.text3)),
+            None => el(),
+        });
+    let left = col().gap(if compact { 18.0 } else { 28.0 }).items_center().child(big_cover).child(info);
+    let side_w = (w - info_w - 160.0).clamp(0.0, 520.0);
+    // Below the close button and the tabs.
+    let mut stage = row().w_full().h_full().px(56.0).pt(64.0).pb(16.0).gap(72.0).center();
+    if side_w < 300.0 && s.show_lyrics {
+        // No room beside the cover: the lyrics take its place until Up Next brings it back.
+        stage = stage.child(lyrics_panel(s, t, (w - 112.0).min(640.0), h - 96.0));
+    } else {
+        stage = stage.child(left);
+    }
     if side_w >= 300.0 {
-        stage = stage.child(if s.show_lyrics { lyrics_panel(s, t, side_w, h - 120.0) } else { up_next(s, t, side_w, h - 120.0) });
+        stage = stage.child(if s.show_lyrics { lyrics_panel(s, t, side_w, h - 96.0) } else { up_next(s, t, side_w, h - 96.0) });
     }
     let close = widgets::icon_button("np-close", &icons::CHEVRON_DOWN, 20.0, t.text2, t, "Close Now Playing").on_press(|s: &mut App| s.now_playing = false);
     let tabs = row()
@@ -351,7 +429,7 @@ pub fn now_playing(s: &App, t: &Theme, w: f32, h: f32) -> El {
         .child(backdrop)
         .child(wash)
         .child(stage)
-        .child(row().pin(Some(20.0), Some(12.0), Some(20.0), None).justify_between().child(close).child(tabs))
+        .child(row().pin(Some(20.0), Some(12.0), Some(20.0 + chrome.trailing), None).justify_between().child(close).child(tabs))
 }
 
 fn up_next(s: &App, t: &Theme, w: f32, h: f32) -> El {
@@ -376,7 +454,7 @@ fn lyrics_panel(s: &App, t: &Theme, w: f32, h: f32) -> El {
     let Some(item) = s.queue.current_item() else { return el() };
     let body: El = match s.lyrics.get(&item.song.id) {
         Some(Load::Ready(Some(l))) if !l.line.is_empty() => {
-            let current = s.current_lyric_line();
+            let current = s.lyric_line;
             let mut c = col().w(w).gap(12.0).pb(h * 0.4);
             for (i, line) in l.line.iter().enumerate() {
                 let now = Some(i) == current;
@@ -402,14 +480,21 @@ fn lyrics_panel(s: &App, t: &Theme, w: f32, h: f32) -> El {
 }
 
 /// The queue beside the page: what plays, then what's next, with clear and remove.
-pub fn queue_panel(s: &App, t: &Theme) -> El {
+/// At the window's right edge, the header moves below the band the Windows caption buttons take.
+pub fn queue_panel(s: &App, t: &Theme, chrome: rune::ChromeInsets) -> El {
     let w = QUEUE_W - 24.0;
     let items = s.queue.items();
-    let mut head = row().w_full().px(20.0).pt(18.0).pb(10.0).justify_between().center_y().child(text("Queue").font(ty::TITLE).color(t.text));
+    let under_caption = chrome.trailing > 0.0;
+    let mut head = row().w_full().px(20.0).pt(if under_caption { 6.0 } else { 18.0 }).pb(10.0).justify_between().center_y().child(text("Queue").font(ty::TITLE).color(t.text));
     if !s.queue.upcoming().is_empty() {
         head = head.child(widgets::link("queue-clear", "Clear", t).on_press(|s: &mut App| s.clear_queue()));
     }
-    let mut panel = col().key("queue-panel").w(QUEUE_W).h_full().fill(t.panel).border_sides([0.0, 0.0, 0.0, 1.0], t.line).transition(Transition::offset(40.0, 0.0).combined(Transition::opacity())).child(head);
+    let mut panel = col().key("queue-panel").w(QUEUE_W).h_full().fill(t.panel).border_sides([0.0, 0.0, 0.0, 1.0], t.line).transition(Transition::offset(40.0, 0.0).combined(Transition::opacity()));
+    if under_caption {
+        // The caption buttons' band: empty, and it moves the window like any titlebar.
+        panel = panel.child(el().w_full().h(chrome.height.max(32.0)).window_drag());
+    }
+    let mut panel = panel.child(head);
     if items.is_empty() {
         return panel.child(widgets::empty(t, "Queue is empty", "Songs you play show up here."));
     }

@@ -173,3 +173,10 @@ pub static WAVE: Icon = Icon {
     view: 24.0,
     body: r#"<path d="M4 10v4M8 6.5v11M12 9v6M16 4.5v15M20 10v4" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" fill="none"/>"#,
 };
+icon!(MOON, r#"<path d="M19.5 14.6A7.8 7.8 0 0 1 9.4 4.5a7.8 7.8 0 1 0 10.1 10.1Z" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" fill="none"/>"#);
+icon!(DOWNLOAD, r#"<path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19.5h14" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" fill="none"/>"#);
+icon!(DOWNLOADED, r#"<circle cx="12" cy="12" r="8.5" fill="currentColor"/><path d="M12 7.5v7M9 11.8l3 3 3-3" stroke="black" stroke-opacity="0.75" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" fill="none"/>"#);
+icon!(EQ, r#"<path d="M6 4v16M12 4v16M18 4v16" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" fill="none" opacity="0.45"/><rect x="3.5" y="12.5" width="5" height="3" rx="1.5" fill="currentColor"/><rect x="9.5" y="7" width="5" height="3" rx="1.5" fill="currentColor"/><rect x="15.5" y="14.5" width="5" height="3" rx="1.5" fill="currentColor"/>"#);
+icon!(GRIP, r#"<circle cx="9" cy="7" r="1.4" fill="currentColor"/><circle cx="15" cy="7" r="1.4" fill="currentColor"/><circle cx="9" cy="12" r="1.4" fill="currentColor"/><circle cx="15" cy="12" r="1.4" fill="currentColor"/><circle cx="9" cy="17" r="1.4" fill="currentColor"/><circle cx="15" cy="17" r="1.4" fill="currentColor"/>"#);
+icon!(SERVER, r#"<rect x="4" y="4.5" width="16" height="6" rx="2" stroke="currentColor" stroke-width="1.8" fill="none"/><rect x="4" y="13.5" width="16" height="6" rx="2" stroke="currentColor" stroke-width="1.8" fill="none"/><circle cx="8" cy="7.5" r="1.1" fill="currentColor"/><circle cx="8" cy="16.5" r="1.1" fill="currentColor"/>"#);
+icon!(CLOSE, r#"<path d="M6.5 6.5l11 11M17.5 6.5l-11 11" stroke="currentColor" stroke-width="2" stroke-linecap="round" fill="none"/>"#);

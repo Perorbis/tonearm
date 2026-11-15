@@ -1,7 +1,11 @@
 //! The window: sidebar, page, queue and player, or the sign-in card.
 
 pub mod detail;
+pub mod downloads;
+pub mod equalizer;
 pub mod icons;
+pub mod licenses;
+pub mod palette;
 pub mod pages;
 pub mod player;
 pub mod settings;
@@ -13,7 +17,7 @@ use rune::{Color, Cursor, Cx, El, Key, KeyEvent, PointerPress, ScrollSpec, Trans
 
 use crate::app::{App, Load, Route, Screen};
 use crate::config::ThemePref;
-use theme::{PAGE_PAD, QUEUE_W, SIDEBAR_W, TOPBAR_H, Theme, ty};
+use theme::{COMPACT_W, MIN_PAGE_W, PAGE_PAD, PLAYER_H, QUEUE_W, RAIL_W, SIDEBAR_W, TOPBAR_H, Theme, ty};
 
 pub fn view(s: &App, cx: &mut Cx<App>) -> El {
     let dark = match s.settings.theme {
@@ -101,19 +105,24 @@ fn login(s: &App, t: &Theme) -> El {
         .focusable(true)
         .on_press(|s: &mut App| s.sign_in())
         .child(text(if f.busy { "Connecting…" } else { "Sign in" }).font(ty::BODY_STRONG).color(t.on_accent));
-    card = card.child(button.mt(4.0)).child(text("Your password isn't stored: only a salted token, in the system keychain.").font(ty::SMALL).color(t.text3).wrap().w_full());
+    card = card.child(button.mt(4.0));
+    if f.adding {
+        card = card.child(
+            row().key("cancel-add").w_full().h(36.0).center().radius(10.0).fill(t.field).hover(t.hover).cursor(Cursor::Pointer).role("button").label("Cancel")
+                .on_press(|s: &mut App| s.cancel_add_account())
+                .child(text("Cancel").font(ty::BODY_STRONG).color(t.text)),
+        );
+    }
+    card = card.child(text("Your password isn't stored: only a salted token, in the system keychain.").font(ty::SMALL).color(t.text3).wrap().w_full());
     col().w_full().h_full().center().window_drag().radial_gradient([0.5, 0.0], [900.0, 700.0], [(0.0, t.wash(None, 0.6)), (1.0, t.bg)]).fill(t.bg).child(card)
 }
 
-fn nav_item(s: &App, key: &str, label: &str, ic: &'static rune::Icon, route: Route, t: &Theme) -> El {
+fn nav_item(s: &App, key: &str, label: &str, ic: &'static rune::Icon, route: Route, t: &Theme, compact: bool) -> El {
     let active = s.route == route && !s.now_playing;
     let r = route.clone();
-    row()
-        .key(key)
-        .h(34.0)
-        .px(10.0)
-        .gap(11.0)
-        .center_y()
+    let item = row().key(key);
+    let item = if compact { item.size(40.0, 38.0).center().help(label) } else { item.h(34.0).px(10.0).gap(11.0).center_y() };
+    let item = item
         .radius(8.0)
         .fill(if active { t.selected } else { Color::TRANSPARENT })
         .hover(t.hover)
@@ -128,14 +137,12 @@ fn nav_item(s: &App, key: &str, label: &str, ic: &'static rune::Icon, route: Rou
                 s.navigate(r.clone());
             }
         })
-        .child(icon(ic, 17.0).color(if active { t.accent } else { t.text2 }))
-        .child(text(label.to_string()).font(ty::NAV).color(if active { t.text } else { t.text2 }))
+        .child(icon(ic, 17.0).color(if active { t.accent } else { t.text2 }));
+    if compact { item } else { item.child(text(label.to_string()).font(ty::NAV).color(if active { t.text } else { t.text2 })) }
 }
 
-fn sidebar(s: &App, cx: &mut Cx<App>, t: &Theme) -> El {
-    let insets = cx.chrome_insets();
-    let top = TOPBAR_H.max(insets.height);
-    let search = row()
+fn search_field(s: &App, t: &Theme) -> El {
+    row()
         .key("search-box")
         .w_full()
         .h(34.0)
@@ -155,16 +162,79 @@ fn sidebar(s: &App, cx: &mut Cx<App>, t: &Theme) -> El {
                 .placeholder("Search", t.text3)
                 .color(t.text)
                 .grow(1.0),
-        );
-    let mut nav = col()
-        .gap(2.0)
-        .child(nav_item(s, "nav-home", "Home", &icons::HOME, Route::Home, t))
-        .child(nav_item(s, "nav-albums", "Albums", &icons::ALBUM, Route::Albums, t))
-        .child(nav_item(s, "nav-artists", "Artists", &icons::ARTIST, Route::Artists, t))
-        .child(nav_item(s, "nav-songs", "Songs", &icons::SONGS, Route::Songs, t))
-        .child(nav_item(s, "nav-genres", "Genres", &icons::GENRES, Route::Genres, t))
-        .child(nav_item(s, "nav-favorites", "Favorites", &icons::HEART, Route::Favorites, t))
-        .child(nav_item(s, "nav-stats", "Statistics", &icons::CHART, Route::Stats, t));
+        )
+}
+
+/// The playlists as a menu, for the rail, which has no room to list them.
+fn playlists_button(s: &App, t: &Theme) -> El {
+    let active = matches!(s.route, Route::Playlist(_)) && !s.now_playing;
+    row()
+        .key("rail-playlists")
+        .size(40.0, 38.0)
+        .center()
+        .radius(8.0)
+        .fill(if active { t.selected } else { Color::TRANSPARENT })
+        .hover(t.hover)
+        .cursor(Cursor::Pointer)
+        .role("button")
+        .label("Playlists")
+        .help("Playlists")
+        .on_press_tx(|s: &mut App, tx: &mut Tx| {
+            let mut menu = rune::PopupMenu::new();
+            if let Load::Ready(pls) = &s.playlists {
+                for p in pls {
+                    menu = menu.item(rune::PopupItem::new(format!("pl:{}", p.id), p.name.clone()));
+                }
+                if !pls.is_empty() {
+                    menu = menu.separator();
+                }
+            }
+            menu = menu.item(rune::PopupItem::new("pl-new", "New Playlist…"));
+            tx.popup_menu(menu, "rail-playlists", |s: &mut App, picked, _| match picked {
+                Some("pl-new") => s.new_playlist(vec![]),
+                Some(id) => {
+                    if let Some(id) = id.strip_prefix("pl:") {
+                        s.navigate(Route::Playlist(id.to_string()))
+                    }
+                }
+                None => {}
+            });
+        })
+        .child(icon(&icons::PLAYLIST, 17.0).color(if active { t.accent } else { t.text2 }))
+}
+
+fn sidebar(s: &App, cx: &mut Cx<App>, t: &Theme, compact: bool, width: f32) -> El {
+    let insets = cx.chrome_insets();
+    let top = TOPBAR_H.max(insets.height);
+    let items: [(&str, &str, &'static rune::Icon, Route); 8] = [
+        ("nav-home", "Home", &icons::HOME, Route::Home),
+        ("nav-albums", "Albums", &icons::ALBUM, Route::Albums),
+        ("nav-artists", "Artists", &icons::ARTIST, Route::Artists),
+        ("nav-songs", "Songs", &icons::SONGS, Route::Songs),
+        ("nav-genres", "Genres", &icons::GENRES, Route::Genres),
+        ("nav-favorites", "Favorites", &icons::HEART, Route::Favorites),
+        ("nav-downloads", "Downloads", &icons::DOWNLOAD, Route::Downloads),
+        ("nav-stats", "Statistics", &icons::CHART, Route::Stats),
+    ];
+    let mut nav = col().gap(2.0);
+    if compact {
+        nav = nav.items_center();
+    }
+    for (key, label, ic, route) in items {
+        nav = nav.child(nav_item(s, key, label, ic, route, t, compact));
+    }
+    let foot = row().w_full().py(12.0).gap(8.0).center_y().border_sides([1.0, 0.0, 0.0, 0.0], t.line);
+    let settings = nav_item(s, "nav-settings", "Settings", &icons::SETTINGS, Route::Settings, t, compact);
+    let side = col().key("sidebar").w(width).h_full().fill(t.sidebar).border_sides([0.0, 1.0, 0.0, 0.0], t.line);
+
+    if compact {
+        // Icons only: search moves to the top bar, the playlists into a menu.
+        return side
+            .child(el().w_full().h(top).window_drag())
+            .child(col().w_full().grow(1.0).min_h(0.0).items_center().scroll(ScrollSpec { stick_bottom: false }).child(nav.child(el().h(14.0)).child(playlists_button(s, t)).pb(16.0)))
+            .child(foot.justify_center().child(settings));
+    }
+
     nav = nav.child(
         row()
             .mt(22.0)
@@ -180,6 +250,7 @@ fn sidebar(s: &App, cx: &mut Cx<App>, t: &Theme) -> El {
         Load::Ready(pls) if !pls.is_empty() => {
             for p in pls {
                 let active = s.route == Route::Playlist(p.id.clone()) && !s.now_playing;
+                let dropping = s.drag.as_ref().and_then(|d| d.target.as_ref()) == Some(&crate::app::drag::Target::Playlist(p.id.clone()));
                 let id = p.id.clone();
                 let (mid, mname) = (p.id.clone(), p.name.clone());
                 lists = lists.child(
@@ -190,7 +261,7 @@ fn sidebar(s: &App, cx: &mut Cx<App>, t: &Theme) -> El {
                         .gap(10.0)
                         .center_y()
                         .radius(8.0)
-                        .fill(if active { t.selected } else { Color::TRANSPARENT })
+                        .fill(if dropping { t.accent_soft } else if active { t.selected } else { Color::TRANSPARENT })
                         .hover(t.hover)
                         .cursor(Cursor::Pointer)
                         .on_press(move |s: &mut App| s.navigate(Route::Playlist(id.clone())))
@@ -203,31 +274,18 @@ fn sidebar(s: &App, cx: &mut Cx<App>, t: &Theme) -> El {
         Load::Ready(_) => lists = lists.child(text("No playlists yet").font(ty::SMALL).color(t.text3).px(10.0).py(6.0)),
         _ => {}
     }
-    let foot = row()
-        .w_full()
-        .px(10.0)
-        .py(12.0)
-        .gap(8.0)
-        .center_y()
-        .border_sides([1.0, 0.0, 0.0, 0.0], t.line)
-        .child(nav_item(s, "nav-settings", "Settings", &icons::SETTINGS, Route::Settings, t).grow(1.0));
-    col()
-        .key("sidebar")
-        .w(SIDEBAR_W)
-        .h_full()
-        .fill(t.sidebar)
-        .border_sides([0.0, 1.0, 0.0, 0.0], t.line)
-        .child(el().w_full().h(top).window_drag().pl(insets.leading.max(16.0) + 8.0).center_y().child(if insets.leading > 0.0 { el() } else { wordmark(t, 22.0) }))
-        .child(el().px(12.0).pb(14.0).child(search))
+    side.child(el().w_full().h(top).window_drag().pl(insets.leading.max(16.0) + 8.0).center_y().child(if insets.leading > 0.0 { el() } else { wordmark(t, 22.0) }))
+        .child(el().px(12.0).pb(14.0).child(search_field(s, t)))
         .child(col().grow(1.0).min_h(0.0).px(10.0).scroll(ScrollSpec { stick_bottom: false }).scroll_edge_fade(16.0).child(nav.child(lists).pb(16.0)))
-        .child(foot)
+        .child(foot.px(10.0).child(settings.grow(1.0)))
 }
 
 mod widgets_icons {
     pub use super::icons::SEARCH;
 }
 
-fn topbar(s: &App, cx: &mut Cx<App>, t: &Theme) -> El {
+/// `at_edge`: the bar reaches the window's right edge, under the Windows caption buttons.
+fn topbar(s: &App, cx: &mut Cx<App>, t: &Theme, compact: bool, at_edge: bool) -> El {
     let insets = cx.chrome_insets();
     let can_back = !s.back.is_empty();
     let can_fwd = !s.forward.is_empty();
@@ -235,9 +293,12 @@ fn topbar(s: &App, cx: &mut Cx<App>, t: &Theme) -> El {
         .gap(4.0)
         .child(widgets::icon_button("back", &icons::BACK, 16.0, if can_back { t.text } else { t.text3 }, t, "Back").on_press(|s: &mut App| s.go_back()))
         .child(widgets::icon_button("forward", &icons::FORWARD, 16.0, if can_fwd { t.text } else { t.text3 }, t, "Forward").on_press(|s: &mut App| s.go_forward()));
-    let mut right = row().gap(8.0).center_y().pr(insets.trailing + 12.0);
+    let mut right = row().gap(8.0).center_y().pr(if at_edge { insets.trailing } else { 0.0 } + 12.0);
     if let Some(scan) = &s.scan {
-        right = right.child(text(scan.clone()).font(ty::SMALL).color(t.text3));
+        right = right.child(text(scan.clone()).font(ty::SMALL).color(t.text3).truncate().max_w(220.0));
+    }
+    if compact {
+        right = right.child(el().w(220.0).child(search_field(s, t)));
     }
     row()
         .key("topbar")
@@ -267,6 +328,9 @@ fn page(s: &App, t: &Theme, w: f32) -> El {
         Route::Playlist(id) => detail::playlist(s, id, t, w),
         Route::Genre(g) => detail::genre(s, g, t, w),
         Route::Settings => settings::view(s, t, w),
+        Route::Licenses => licenses::view(s, t, w),
+        Route::Downloads => downloads::view(s, t, w),
+        Route::Equalizer => equalizer::view(s, t, w),
         Route::Stats => stats::view(s, t, w),
     }
 }
@@ -292,9 +356,15 @@ fn toasts(s: &App, t: &Theme) -> El {
 }
 
 fn main(s: &App, cx: &mut Cx<App>, t: &Theme) -> El {
-    let size = cx.layout_size("content").unwrap_or([1280.0 - SIDEBAR_W, 700.0]);
-    let (w, h) = (size[0], size[1]);
-    let page_w = if s.show_queue && !s.now_playing { w - QUEUE_W } else { w };
+    // Everything sizes from the window, so a resize lays out in one pass.
+    let [win_w, win_h] = cx.layout_size("root").unwrap_or([1280.0, 800.0]);
+    let compact = win_w < COMPACT_W;
+    let side_w = if compact { RAIL_W.max(cx.chrome_insets().leading + 4.0) } else { SIDEBAR_W };
+    let (w, h) = ((win_w - side_w).max(320.0), (win_h - PLAYER_H).max(240.0));
+    let queue = s.show_queue && !s.now_playing;
+    // Beside the page while both fit; over it, as a sheet, when the page would get too narrow.
+    let queue_floats = queue && w - QUEUE_W < MIN_PAGE_W;
+    let page_w = if queue && !queue_floats { w - QUEUE_W } else { w };
     let scroll_key = format!("page-{}", s.route.key());
     let body = col()
         .key(scroll_key)
@@ -302,13 +372,18 @@ fn main(s: &App, cx: &mut Cx<App>, t: &Theme) -> El {
         .h_full()
         .scroll(ScrollSpec { stick_bottom: false })
         .child(col().w(page_w).pt(TOPBAR_H).child(page(s, t, page_w)));
+    let chrome = cx.chrome_insets();
     let mut content = row().key("content").grow(1.0).min_w(0.0).h_full().fill(t.bg).clip_rounded(0.0);
     if s.now_playing {
-        content = content.child(player::now_playing(s, t, w, h));
+        content = content.child(player::now_playing(s, t, w, h, chrome));
     } else {
-        content = content.child(el().w(page_w).h_full().child(body).child(topbar(s, cx, t)));
-        if s.show_queue {
-            content = content.child(player::queue_panel(s, t));
+        // Whatever reaches the window's top-right corner keeps clear of the caption buttons.
+        let beside = queue && !queue_floats;
+        content = content.child(el().w(page_w).h_full().child(body).child(topbar(s, cx, t, compact, !beside)));
+        if beside {
+            content = content.child(player::queue_panel(s, t, chrome));
+        } else if queue_floats {
+            content = content.child(el().pin(None, Some(0.0), Some(0.0), Some(0.0)).w(QUEUE_W).shadow(0.0, 40.0, t.shadow).child(player::queue_panel(s, t, chrome)));
         }
     }
     let content = content.child(toasts(s, t));
@@ -318,8 +393,35 @@ fn main(s: &App, cx: &mut Cx<App>, t: &Theme) -> El {
         .w_full()
         .h_full()
         .fill(t.bg)
-        .child(row().w_full().grow(1.0).min_h(0.0).child(sidebar(s, cx, t)).child(content))
-        .child(player::player_bar(s, t, w + SIDEBAR_W))
+        .child(row().w_full().grow(1.0).min_h(0.0).child(sidebar(s, cx, t, compact, side_w)).child(content))
+        .child(player::player_bar(s, t, win_w))
+        .child(palette::view(s, t, win_w))
+        .child(drag_ghost(s, t))
+}
+
+/// What's being dragged, under the pointer, and what dropping it would do.
+fn drag_ghost(s: &App, t: &Theme) -> El {
+    let Some(d) = &s.drag else { return el() };
+    let verb = d.target.as_ref().map(|tg| tg.verb(s));
+    let what = if d.songs.len() == 1 { d.label.clone() } else { format!("{} · {} songs", d.label, d.songs.len()) };
+    row()
+        .key("drag-ghost")
+        .absolute(d.at[0] + 14.0, d.at[1] + 10.0)
+        .px(12.0)
+        .py(8.0)
+        .gap(8.0)
+        .center_y()
+        .radius(10.0)
+        .fill(t.raised)
+        .border(1.0, if verb.is_some() { t.accent } else { t.line })
+        .shadow(8.0, 24.0, t.shadow)
+        .child(icon(&icons::SONGS, 13.0).color(t.text2))
+        .child(text(what).font(ty::SMALL_STRONG).color(t.text).truncate().max_w(240.0))
+        .child(match verb {
+            Some(v) => text(v).font(ty::SMALL).color(t.accent),
+            None => el(),
+        })
+        .inert()
 }
 
 /// Keys no field took: space plays, arrows seek, ⌘F searches, Escape closes Now Playing.
@@ -330,6 +432,15 @@ pub fn on_key(s: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {
     let cmd = ev.mods.cmd;
     match &ev.key {
         Key::Text(t) if t == " " && tx.focused().is_none() => s.toggle_play(),
+        Key::Command('k') => {
+            if s.palette.is_some() {
+                s.close_palette();
+            } else {
+                s.open_palette();
+                tx.focus("palette-input", true);
+            }
+        }
+        Key::Escape if s.palette.is_some() => s.close_palette(),
         Key::Command('f') => tx.focus("search", true),
         Key::Command('l') => s.now_playing = !s.now_playing,
         Key::Command('[') => s.go_back(),

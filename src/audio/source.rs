@@ -96,6 +96,18 @@ static MEMORY_BYTES: AtomicU64 = AtomicU64::new(0);
 /// Bytes received from the server since launch.
 static RECEIVED_BYTES: AtomicU64 = AtomicU64::new(0);
 
+/// Deletes song files a previous run left behind (it quit before it could), sparing any this
+/// run may have started already.
+pub fn clean_leftovers(dir: &Path) {
+    let started = std::time::SystemTime::now() - std::time::Duration::from_secs(60);
+    let Ok(read) = std::fs::read_dir(dir) else { return };
+    for e in read.flatten() {
+        if e.metadata().is_ok_and(|m| m.is_file() && m.modified().is_ok_and(|t| t < started)) {
+            let _ = std::fs::remove_file(e.path());
+        }
+    }
+}
+
 /// Song bytes held in memory now.
 pub fn memory_bytes() -> u64 {
     MEMORY_BYTES.load(Ordering::Relaxed)
@@ -111,13 +123,15 @@ pub fn received_bytes() -> u64 {
 #[derive(Debug)]
 enum Store {
     Disk { reader: File, writer: File, path: PathBuf },
+    /// A song kept offline: read in place, never written or deleted.
+    Local(File),
     Memory(RwLock<Vec<u8>>),
 }
 
 impl Store {
     fn read_at(&self, buf: &mut [u8], at: u64) -> io::Result<usize> {
         match self {
-            Store::Disk { reader, .. } => read_at(reader, buf, at),
+            Store::Disk { reader, .. } | Store::Local(reader) => read_at(reader, buf, at),
             Store::Memory(m) => {
                 let data = m.read().unwrap_or_else(std::sync::PoisonError::into_inner);
                 let at = at as usize;
@@ -134,6 +148,7 @@ impl Store {
     fn write_at(&self, buf: &[u8], at: u64) -> io::Result<()> {
         match self {
             Store::Disk { writer, .. } => write_all_at(writer, buf, at),
+            Store::Local(_) => Ok(()),
             Store::Memory(m) => {
                 let mut data = m.write().unwrap_or_else(std::sync::PoisonError::into_inner);
                 let at = at as usize;
@@ -170,6 +185,7 @@ impl Drop for Store {
             Store::Disk { path, .. } => {
                 let _ = std::fs::remove_file(path);
             }
+            Store::Local(_) => {}
             Store::Memory(m) => {
                 let cap = m.get_mut().map_or(0, |d| d.capacity());
                 MEMORY_BYTES.fetch_sub(cap as u64, Ordering::Relaxed);
@@ -203,6 +219,11 @@ impl Download {
             Some(len) if len > 0 => dl.ranges.covered() as f32 / len as f32,
             _ => 0.0,
         }
+    }
+    /// Bytes that have arrived.
+    #[cfg(test)]
+    pub fn downloaded(&self) -> u64 {
+        self.shared.lock().ranges.covered()
     }
     /// Complete, or stopped by an error: nothing more will arrive.
     pub fn is_done(&self) -> bool {
@@ -275,6 +296,31 @@ impl HttpSource {
         drop(dl);
         let download = Download { shared: shared.clone() };
         Ok((HttpSource { store, pos: 0, len, shared }, download))
+    }
+}
+
+impl HttpSource {
+    /// A song already on disk (an offline download), as a finished download.
+    pub fn local(path: &Path) -> io::Result<(HttpSource, Download)> {
+        let f = File::open(path)?;
+        let len = f.metadata()?.len();
+        let shared = Arc::new(Shared::default());
+        {
+            let mut dl = shared.lock();
+            dl.len = Some(len);
+            dl.ranges.insert(0, len);
+            dl.complete = true;
+        }
+        let download = Download { shared: shared.clone() };
+        Ok((HttpSource { store: Arc::new(Store::Local(f)), pos: 0, len, shared }, download))
+    }
+
+    /// `url` is an offline file (`file://…`) or a stream from the server.
+    pub fn open_any(agent: ureq::Agent, url: &str, dir: Option<&Path>, timeout: Duration) -> io::Result<(HttpSource, Download)> {
+        match url.strip_prefix("file://") {
+            Some(path) => HttpSource::local(Path::new(path)),
+            None => HttpSource::open(agent, url.to_string(), dir, timeout),
+        }
     }
 }
 

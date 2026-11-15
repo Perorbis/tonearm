@@ -116,6 +116,27 @@ impl Queue {
         self.touch();
     }
 
+    /// Inserts before the entry at `at` (a drop between rows).
+    pub fn insert(&mut self, at: usize, songs: Vec<Song>) {
+        let at = at.min(self.items.len());
+        let items = self.wrap(songs);
+        let n = items.len();
+        if let Some(order) = &mut self.unshuffled {
+            let before = self.items.get(at).map(|i| i.id);
+            let pos = before.and_then(|b| order.iter().position(|x| *x == b)).unwrap_or(order.len());
+            for (k, it) in items.iter().enumerate() {
+                order.insert(pos + k, it.id);
+            }
+        }
+        self.items.splice(at..at, items);
+        match self.current {
+            Some(c) if c >= at => self.current = Some(c + n),
+            None if !self.items.is_empty() => self.current = Some(0),
+            _ => {}
+        }
+        self.touch();
+    }
+
     pub fn append(&mut self, songs: Vec<Song>) {
         let items = self.wrap(songs);
         if let Some(order) = &mut self.unshuffled {

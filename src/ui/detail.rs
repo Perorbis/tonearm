@@ -56,6 +56,31 @@ fn heart_button(key: &str, starred: bool, t: &Theme) -> El {
         .child(icon(if starred { &icons::HEART_FILL } else { &icons::HEART }, 16.0).color(if starred { t.accent } else { t.text }))
 }
 
+/// Download (or remove) a list for offline listening; shows how far a download has got.
+fn download_button(s: &App, key: &str, id: &str, playlist: bool, t: &Theme) -> El {
+    let list = if playlist { s.offline.index.playlists.iter().find(|l| l.id == id) } else { s.offline.index.albums.iter().find(|l| l.id == id) };
+    let (ic, color, label) = match list {
+        None => (&icons::DOWNLOAD, t.text, "Download".to_string()),
+        Some(l) => {
+            let (have, all) = s.offline.progress(l);
+            if have >= all { (&icons::DOWNLOADED, t.accent, "Downloaded · click to remove".to_string()) } else { (&icons::DOWNLOAD, t.accent, format!("Downloading: {have} of {all}")) }
+        }
+    };
+    let id = id.to_string();
+    el().key(key)
+        .size(36.0, 36.0)
+        .radius(18.0)
+        .center()
+        .fill(t.field)
+        .hover(t.hover)
+        .cursor(Cursor::Pointer)
+        .role("button")
+        .label(label.clone())
+        .help(label)
+        .on_press(move |s: &mut App| if playlist { s.toggle_playlist_download(&id) } else { s.toggle_album_download(&id) })
+        .child(icon(ic, 17.0).color(color))
+}
+
 fn round_more(key: &str, t: &Theme) -> El {
     el().key(key).size(36.0, 36.0).radius(18.0).center().fill(t.field).hover(t.hover).cursor(Cursor::Pointer).label("More").help("More").child(icon(&icons::MORE, 16.0).color(t.text))
 }
@@ -93,8 +118,14 @@ pub fn album(s: &App, id: &str, t: &Theme, w: f32) -> El {
         .child(widgets::pill("album-play", "Play", Some(&icons::PLAY), true, t).on_press(move |s: &mut App| s.play_album(&pid, false)))
         .child(widgets::pill("album-shuffle", "Shuffle", Some(&icons::SHUFFLE), false, t).on_press(move |s: &mut App| s.play_album(&sid, true)))
         .child(heart_button("album-heart", starred, t).on_press(move |s: &mut App| s.toggle_star(StarKind::Album, &hid, starred)))
+        .child(download_button(s, "album-download", &a.id, false, t))
         .child(round_more("album-more", t).on_press_tx(move |s: &mut App, tx: &mut Tx| widgets::album_menu(s, &mid, &martist, "album-more", tx)));
-    let cover = widgets::cover(s, &a.cover_art, cover_pt, 10.0, t);
+    // Drag the cover onto a playlist or the queue to add the whole album.
+    let (dsongs, dname) = (a.songs.clone(), a.name.clone());
+    let cover = widgets::cover(s, &a.cover_art, cover_pt, 10.0, t).key("album-cover").cursor(Cursor::Grab).help("Drag to a playlist or the queue").on_drag(move |s: &mut App, d: &mut rune::Drag, tx: &mut Tx| {
+        let (songs, label) = (dsongs.clone(), dname.clone());
+        s.on_drag_songs(d, tx, move |_| crate::app::drag::Dragging { songs, label, queue_id: None, playlist_row: None, at: [0.0, 0.0], target: None })
+    });
     let mut page = col().w_full().pb(48.0).child(hero(s, cover, caption, &a.name, lines, buttons, &a.cover_art, t));
     let discs: std::collections::BTreeSet<u32> = a.songs.iter().map(|x| x.disc_number.max(1)).collect();
     let mut list = col().px(PAGE_PAD).child(list_header(inner, false, t));
@@ -243,6 +274,7 @@ pub fn playlist(s: &App, id: &str, t: &Theme, w: f32) -> El {
             let (songs, name) = s.list_songs(&ListRef::Playlist(shuf_id.clone()));
             s.play_songs(songs, 0, name, true);
         }))
+        .child(download_button(s, "pl-download", &p.id, true, t))
         .child(round_more("pl-more", t).on_press_tx(move |s: &mut App, tx: &mut Tx| playlist_menu(s, &more_id, &more_name, "pl-more", tx)))
         .child(el().w(6.0))
         .child(sort_picker(&p.id, s.playlist_sort(&p.id), t))
@@ -312,10 +344,12 @@ fn reverse_button(id: &str, sort: ListSort, t: &Theme) -> El {
 }
 
 pub fn playlist_menu(s: &mut App, id: &str, name: &str, anchor: impl Into<rune::PopupAnchor>, tx: &mut Tx) {
-    let _ = s;
     let menu = PopupMenu::new()
         .item(PopupItem::new("next", "Add to Front of Queue"))
         .item(PopupItem::new("queue", "Add to End of Queue"))
+        .separator()
+        .item(PopupItem::new("download", if s.offline.has_playlist(id) { "Remove Download" } else { "Download" }))
+        .item(PopupItem::new("share", "Copy Share Link"))
         .separator()
         .item(PopupItem::new("rename", "Rename…"))
         .item(PopupItem::new("delete", format!("Delete “{name}”")));
@@ -330,6 +364,8 @@ pub fn playlist_menu(s: &mut App, id: &str, name: &str, anchor: impl Into<rune::
             let (songs, _) = s.list_songs(&ListRef::Playlist(id.clone()));
             s.add_to_queue(songs);
         }
+        Some("share") => s.share(&id, &name),
+        Some("download") => s.toggle_playlist_download(&id),
         Some("rename") => {
             let mut e = rune::TextEdit::new(&name);
             e.focused = true;

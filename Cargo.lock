@@ -3808,8 +3808,9 @@ checksum = "009dbb7700f11c55ef83aebbe4c0e9cf1f1ac0844bd8d6f00dc38f302026e13a"
 
 [[package]]
 name = "tonearm"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
+ "block2 0.6.2",
  "cpal",
  "getrandom 0.3.4",
  "image",
@@ -3824,6 +3825,7 @@ dependencies = [
  "souvlaki",
  "symphonia",
  "ureq",
+ "windows 0.62.2",
  "winresource",
 ]
 

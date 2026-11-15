@@ -323,6 +323,38 @@ pub fn track_row(s: &App, song: &Song, ctx: RowCtx, t: &Theme, w: f32) -> El {
                 }
             }),
     );
+    // A grip at the row's start, on hover: drag the song to a playlist, into the queue, or (in
+    // the queue and a playlist in its own order) to another place.
+    let (gsong, gctx) = (song.clone(), ctx.clone());
+    let grip = el()
+        .key("grip")
+        .size(12.0, 26.0)
+        .absolute(0.0, (super::theme::ROW_H - 26.0) / 2.0)
+        .center()
+        .cursor(Cursor::Grab)
+        .label("Drag")
+        .group_opacity(0.0, 0.7)
+        .on_drag(move |s: &mut App, d: &mut rune::Drag, tx: &mut Tx| {
+            let (song, ctx) = (gsong.clone(), gctx.clone());
+            s.on_drag_songs(d, tx, move |s: &App| crate::app::drag::Dragging {
+                label: song.title.clone(),
+                queue_id: ctx.queue_id,
+                playlist_row: match &ctx.list {
+                    ListRef::Playlist(id) if s.playlist_sort(id).is_manual() => Some((id.clone(), s.playlist_pages.get(id).and_then(Load::ready).map_or(ctx.index, |p| p.original_index(ctx.index)))),
+                    _ => None,
+                },
+                songs: vec![song],
+                at: [0.0, 0.0],
+                target: None,
+            })
+        })
+        .child(icon(&icons::GRIP, 12.0).color(t.text3));
+    // Where a dragged song would land: a line above this row.
+    let drop_here = s.drag.as_ref().and_then(|d| d.target.as_ref()).is_some_and(|tg| match (tg, &ctx.list) {
+        (crate::app::drag::Target::QueueRow(q), _) => ctx.queue_id == Some(*q),
+        (crate::app::drag::Target::PlaylistRow(i), ListRef::Playlist(id)) => s.playlist_pages.get(id).and_then(Load::ready).is_some_and(|p| p.original_index(ctx.index) == *i),
+        _ => false,
+    });
     let mut r = row()
         .key(key)
         .h(super::theme::ROW_H)
@@ -335,8 +367,12 @@ pub fn track_row(s: &App, song: &Song, ctx: RowCtx, t: &Theme, w: f32) -> El {
         .fill(if current { t.accent_soft.alpha(t.accent_soft.a * 0.55) } else { Color::TRANSPARENT })
         .role("row")
         .label(format!("{} by {}", song.title, song.artist_line()))
+        .child(grip)
         .child(el().size(lead_w, 36.0).center().child(lead).child(play))
         .child(titles);
+    if drop_here {
+        r = r.child(el().absolute(0.0, -1.0).size(w - 4.0, 2.0).radius(1.0).fill(t.accent));
+    }
     if ctx.show_album && w > 640.0 {
         let album_id = song.album_id.clone();
         r = r.child(
@@ -444,7 +480,9 @@ pub fn song_menu(s: &mut App, song: &Song, ctx: &RowCtx, anchor: impl Into<rune:
         .separator()
         .submenu("Add to Playlist", lists)
         .item(PopupItem::new("star", if starred { "Remove from Favorites" } else { "Add to Favorites" }))
-        .submenu("Rating", stars);
+        .submenu("Rating", stars)
+        .separator()
+        .item(PopupItem::new("share", "Copy Share Link"));
     if let ListRef::Playlist(_) = ctx.list {
         menu = menu.separator().item(PopupItem::new("remove-pl", "Remove from Playlist"));
     }
@@ -470,6 +508,7 @@ pub fn song_menu(s: &mut App, song: &Song, ctx: &RowCtx, anchor: impl Into<rune:
             "artist" => s.navigate(Route::Artist(song.artist_id.clone())),
             "pl-new" => s.new_playlist(vec![song.clone()]),
             "star" => s.toggle_star(StarKind::Song, &song.id, starred),
+            "share" => s.share(&song.id, &song.title),
             "remove-pl" => {
                 if let ListRef::Playlist(p) = &ctx.list {
                     // The row's place in the view; the server counts in the playlist's own order.
@@ -510,7 +549,9 @@ pub fn album_menu(s: &mut App, id: &str, artist_id: &str, anchor: impl Into<rune
         .item(PopupItem::new("radio", "Start Radio"))
         .item(PopupItem::new("artist", "Go to Artist").enabled(!artist_id.is_empty()))
         .separator()
-        .submenu("Add to Playlist", lists);
+        .submenu("Add to Playlist", lists)
+        .item(PopupItem::new("download", if s.offline.has_album(id) { "Remove Download" } else { "Download" }))
+        .item(PopupItem::new("share", "Copy Share Link"));
     let (id, artist_id) = (id.to_string(), artist_id.to_string());
     tx.popup_menu(menu, anchor, move |s: &mut App, picked, _| {
         let Some(pick) = picked else { return };
@@ -525,6 +566,11 @@ pub fn album_menu(s: &mut App, id: &str, artist_id: &str, anchor: impl Into<rune
                 }
             }),
             "artist" => s.navigate(Route::Artist(artist_id.clone())),
+            "share" => {
+                let name = s.album_pages.get(&id).and_then(Load::ready).map_or_else(|| "this album".to_string(), |a| a.name.clone());
+                s.share(&id, &name)
+            }
+            "download" => s.toggle_album_download(&id),
             "pl-new" => s.with_album_songs(&id, |s, songs| s.new_playlist(songs)),
             other => {
                 if let Some(p) = other.strip_prefix("pl:").map(str::to_string) {

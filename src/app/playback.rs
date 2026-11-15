@@ -26,14 +26,76 @@ impl App {
             let keep = token.saturating_sub(32);
             self.player.plays.retain(|t, _| *t >= keep);
         }
+        let (url, ext) = self.stream_for(client, song);
+        let local = url.starts_with("file://");
+        match self.effective_transcode().filter(|_| !local) {
+            Some(tc) => {
+                self.player.transcodes.insert(token, tc);
+            }
+            None => {
+                self.player.transcodes.remove(&token);
+            }
+        }
+        self.player.transcodes.retain(|t, _| *t + 64 > token);
         Some(TrackRequest {
             token,
-            url: client.stream_url(&song.id),
-            fallback_url: Some(client.transcode_url(&song.id, "mp3", 320)),
-            ext: song.suffix.clone(),
+            url,
+            // A file this player can't decode plays as a transcode (one already is).
+            fallback_url: (self.effective_transcode().is_none() && !local).then(|| client.transcode_url(&song.id, "mp3", 320)),
+            ext,
             gain: self.replay_gain(song),
             duration: song.duration as f64,
+            crossfade: false,
         })
+    }
+
+    /// The stream for a song and the decoder's format hint: the original file, or the
+    /// transcode the settings ask for.
+    fn stream_for(&self, client: &Client, song: &Song) -> (String, String) {
+        if let Some((path, ext)) = self.offline.file(&song.id) {
+            return (format!("file://{}", path.display()), ext);
+        }
+        match self.effective_transcode() {
+            Some(tc) => (client.transcode_url(&song.id, tc.format.param(), tc.bit_rate), tc.format.param().to_string()),
+            None => (client.stream_url(&song.id), song.suffix.clone()),
+        }
+    }
+
+    /// The connection became metered or unmetered: songs from the next one on stream in the
+    /// matching quality.
+    pub fn set_metered(&mut self, metered: bool) {
+        if self.metered == metered {
+            self.quiet = true;
+            return;
+        }
+        let before = self.effective_transcode();
+        self.metered = metered;
+        let now = self.effective_transcode();
+        if before != now && self.client.is_some() {
+            self.preload_next();
+            self.toast(match (metered, now) {
+                (true, Some(tc)) => format!("Mobile internet: streaming {} to save data", tc.label()),
+                (false, None) => "Back on an unmetered connection: streaming originals".to_string(),
+                (_, Some(tc)) => format!("Streaming {}", tc.label()),
+                (_, None) => "Streaming originals".to_string(),
+            });
+        }
+    }
+
+    /// The transcode streams use now: the metered one on mobile internet, else the usual one.
+    pub fn effective_transcode(&self) -> Option<crate::config::Transcode> {
+        if self.metered { self.settings.metered.or(self.settings.transcode) } else { self.settings.transcode }
+    }
+
+    /// Changes the stream quality: songs from the next one on use it; the downloads ahead start
+    /// over in the new format.
+    pub fn set_transcode(&mut self, tc: Option<crate::config::Transcode>) {
+        if self.settings.transcode == tc {
+            return;
+        }
+        self.settings.transcode = tc;
+        self.save_settings();
+        self.preload_next();
     }
 
     fn replay_gain(&self, song: &Song) -> f32 {
@@ -159,8 +221,11 @@ impl App {
             return;
         };
         if let Some(item) = self.queue.items().get(next).cloned()
-            && let Some(req) = self.request(item.id, &item.song)
+            && let Some(mut req) = self.request(item.id, &item.song)
         {
+            // Crossfade between songs, never within an album: its tracks are meant to flow.
+            let album = self.queue.current_item().map(|i| i.song.album_id.clone()).unwrap_or_default();
+            req.crossfade = self.settings.crossfade > 0 && (album.is_empty() || album != item.song.album_id);
             reqs.push(req);
         }
         let ahead = self.settings.prefetch.clamp(1, 50) as usize - 1;
@@ -199,13 +264,15 @@ impl App {
     /// when it plays.
     fn prefetch_request(&self, song: &Song) -> Option<TrackRequest> {
         let client = self.client.as_ref()?;
+        let (url, ext) = self.stream_for(client, song);
         Some(TrackRequest {
             token: 0,
-            url: client.stream_url(&song.id),
+            url,
             fallback_url: None,
-            ext: song.suffix.clone(),
+            ext,
             gain: self.replay_gain(song),
             duration: song.duration as f64,
+            crossfade: false,
         })
     }
 
@@ -411,6 +478,7 @@ impl App {
         match e {
             Event::Started { token } => {
                 self.session.plays += 1;
+                let sleep_check = self.sleep.is_some();
                 self.player.loading = false;
                 self.player.failures = 0;
                 self.player.status.error = None;
@@ -446,6 +514,9 @@ impl App {
                     self.fire("Now playing", move |c| c.scrobble(&id, false, None));
                 }
                 self.update_media();
+                if sleep_check {
+                    self.sleep_on_started();
+                }
             }
             Event::Second { token, position } => {
                 // The time label and the bar move without the view; only what else changes asks.
@@ -471,13 +542,6 @@ impl App {
                     self.player.status = crate::audio::Status { duration, ..st };
                     if changed {
                         self.queue.revision += 1;
-                        self.quiet = false;
-                    }
-                }
-                if self.now_playing && self.show_lyrics {
-                    let line = self.current_lyric_line();
-                    if line != self.lyric_line {
-                        self.lyric_line = line;
                         self.quiet = false;
                     }
                 }
@@ -546,15 +610,23 @@ impl App {
         self.player.big_bar.show(frac);
     }
 
-    /// The synced lyric line at the current position.
-    pub fn current_lyric_line(&self) -> Option<usize> {
-        let item = self.queue.current_item()?;
-        let lyrics = self.lyrics.get(&item.song.id)?.ready()?.as_ref()?;
-        if !lyrics.synced {
-            return None;
-        }
-        let ms = (self.player.position * 1000.0) as u64;
-        lyrics.line.iter().rposition(|l| l.start.is_some_and(|st| st <= ms))
+    /// Where the song is now, between the engine's once-a-second reports.
+    pub fn position_now(&self) -> f64 {
+        let a = self.player.anchor;
+        if a.playing { a.pos + (self.clock - a.at).max(0.0) } else { a.pos }
+    }
+
+    /// The synced lyric line at the current position, and when the next one starts (seconds
+    /// from now).
+    pub fn lyric_at_now(&self) -> (Option<usize>, Option<f64>) {
+        let Some(lyrics) = self.queue.current_item().and_then(|i| self.lyrics.get(&i.song.id)?.ready()?.as_ref()).filter(|l| l.synced) else {
+            return (None, None);
+        };
+        let pos = self.position_now();
+        let ms = (pos * 1000.0) as u64;
+        let line = lyrics.line.iter().rposition(|l| l.start.is_some_and(|st| st <= ms));
+        let next = lyrics.line.iter().filter_map(|l| l.start).find(|st| *st > ms).map(|st| st as f64 / 1000.0 - pos);
+        (line, next)
     }
 
     fn lyrics_for_current(&mut self) {

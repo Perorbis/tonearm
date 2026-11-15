@@ -15,6 +15,8 @@ use crate::subsonic::Client;
 /// Decoded pixels kept in memory, at most, unless the settings say otherwise. Rune keeps a GPU
 /// copy of what's on screen too.
 pub const DEFAULT_BUDGET_MB: u32 = 40;
+/// The covers kept on disk, at most; the least recently used go first.
+pub const DISK_BUDGET: u64 = 500 << 20;
 const WORKERS: usize = 3;
 /// Colours remembered for covers no longer in memory, at most.
 const MAX_TINTS: usize = 8192;
@@ -81,6 +83,8 @@ pub struct Art {
     done: Arc<Mutex<Vec<Done>>>,
     waker: Arc<Mutex<Option<Waker>>>,
     dir: PathBuf,
+    /// The account's prefix on cover files: servers number their covers alike.
+    tag: RefCell<String>,
     sync: bool,
 }
 
@@ -94,6 +98,8 @@ impl Art {
             let (rx, done, waker) = (rx.clone(), done.clone(), waker.clone());
             let _ = std::thread::Builder::new().name(format!("tonearm-art-{i}")).spawn(move || worker(&rx, &done, &waker));
         }
+        let prune = dir.clone();
+        let _ = std::thread::Builder::new().name("tonearm-art-prune".into()).spawn(move || prune_disk(&prune, DISK_BUDGET));
         Art {
             cache: RefCell::new(None),
             entries: RefCell::new(HashMap::new()),
@@ -107,6 +113,7 @@ impl Art {
             done,
             waker,
             dir,
+            tag: RefCell::new(String::new()),
             sync: std::env::var_os("TONEARM_SYNC").is_some(),
         }
     }
@@ -168,7 +175,7 @@ impl Art {
             return;
         }
         let safe: String = key.0.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' }).collect();
-        let disk = self.dir.join(format!("{safe}@{}.img", key.1));
+        let disk = self.dir.join(format!("{}{safe}@{}.img", self.tag.borrow(), key.1));
         let url = client.cover_url(&key.0, if key.1 == BACKDROP { 64 } else { key.1 });
         let job = Job { key, url, disk };
         if self.sync {
@@ -245,6 +252,15 @@ impl Art {
         self.total.set(total);
     }
 
+    /// The account whose covers these are; a switch drops the ones in memory.
+    pub fn set_account(&self, tag: &str) {
+        let t = format!("{tag}-");
+        if *self.tag.borrow() != t {
+            *self.tag.borrow_mut() = t;
+            self.clear();
+        }
+    }
+
     /// Forgets failures, so covers retry (after reconnecting, say).
     pub fn retry_failed(&self) {
         self.failed.borrow_mut().clear();
@@ -270,7 +286,7 @@ impl Art {
     /// The cover's file on disk, once fetched, for the system's Now Playing.
     pub fn disk_path(&self, id: &str, size: u32) -> Option<PathBuf> {
         let safe: String = id.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' }).collect();
-        let p = self.dir.join(format!("{safe}@{size}.img"));
+        let p = self.dir.join(format!("{}{safe}@{size}.img", self.tag.borrow()));
         p.exists().then_some(p)
     }
 }
@@ -287,9 +303,41 @@ fn worker(rx: &Mutex<Receiver<(Job, Client)>>, done: &Mutex<Vec<Done>>, waker: &
     }
 }
 
+/// Trims the disk cache to `max` bytes, the covers used longest ago first (a cover read from
+/// disk is touched, so its time is when it was last shown).
+fn prune_disk(dir: &std::path::Path, max: u64) {
+    let Ok(read) = std::fs::read_dir(dir) else { return };
+    let mut files: Vec<(std::time::SystemTime, u64, PathBuf)> = read
+        .flatten()
+        .filter_map(|e| {
+            let m = e.metadata().ok()?;
+            m.is_file().then(|| (m.modified().unwrap_or(std::time::UNIX_EPOCH), m.len(), e.path()))
+        })
+        .collect();
+    let mut total: u64 = files.iter().map(|f| f.1).sum();
+    if total <= max {
+        return;
+    }
+    files.sort();
+    for (_, len, path) in files {
+        if total <= max * 9 / 10 {
+            break;
+        }
+        if std::fs::remove_file(&path).is_ok() {
+            total -= len;
+        }
+    }
+}
+
 fn load(job: &Job, client: &Client) -> Result<(u32, u32, Vec<u8>, Tint), String> {
     let bytes = match std::fs::read(&job.disk) {
-        Ok(b) => b,
+        Ok(b) => {
+            // Recently used, for the disk cache's trimming.
+            if let Ok(f) = std::fs::File::options().append(true).open(&job.disk) {
+                let _ = f.set_modified(std::time::SystemTime::now());
+            }
+            b
+        }
         Err(_) => {
             let b = client.fetch_bytes(&job.url, 16 << 20).map_err(|e| e.to_string())?;
             if let Some(dir) = job.disk.parent() {
