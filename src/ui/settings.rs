@@ -5,6 +5,7 @@ use rune::{Color, Cursor, El, PopupItem, PopupMenu, Tx, col, el, row, text};
 use super::theme::{PAGE_PAD, Theme, ty};
 use super::widgets;
 use crate::app::App;
+use crate::i18n::{tr, trf};
 use crate::config::{ART_BUDGETS_MB, CROSSFADES, PREFETCH_COUNTS, ReplayGainMode, ThemePref, Transcode};
 
 /// "40 MB", "1 GB", "1.5 GB".
@@ -279,6 +280,19 @@ pub fn view(s: &App, t: &Theme, w: f32) -> El {
         }),
         t,
     ));
+    let lang_label = |code: &str| crate::i18n::LANGUAGES.iter().find(|l| l.0 == code).map_or("English", |l| l.1);
+    let mut langs: Vec<(String, String)> = vec![(String::new(), trf("System ({language})", &[("language", &lang_label(crate::i18n::system_language().unwrap_or("en")))]))];
+    langs.extend(crate::i18n::LANGUAGES.iter().map(|l| (l.0.to_string(), l.1.to_string())));
+    c = c.child(setting(
+        tr("Language"),
+        tr("The language Tonearm's menus, buttons and messages are in."),
+        picker("language-picker", &s.settings.language, t, langs, |s, id| {
+            s.settings.language = id.to_string();
+            crate::i18n::set_language(id);
+            s.save_settings();
+        }),
+        t,
+    ));
     let tint = s.settings.accent_from_art;
     c = c.child(setting(
         "Colour from the artwork",
@@ -299,6 +313,14 @@ pub fn view(s: &App, t: &Theme, w: f32) -> El {
                 s.start_scan();
             }
         }),
+        t,
+    ));
+
+    let hist = s.settings.history;
+    c = c.child(setting(
+        "Listening history",
+        "Keeps what you play, and when, on this computer for the History page. Nothing leaves it.",
+        switch("history-on", hist, t).on_press(move |s: &mut App| s.set_history_enabled(!hist)),
         t,
     ));
 
@@ -371,6 +393,35 @@ pub fn view(s: &App, t: &Theme, w: f32) -> El {
         }),
         t,
     ));
+    c = c.child(row().w_full().justify_between().center_y().child(section("KEYBOARD SHORTCUTS", t)).child(if s.settings.shortcuts.is_empty() {
+        el()
+    } else {
+        widgets::link("shortcuts-reset", "Reset to defaults", t).mt(24.0).on_press(|s: &mut App| s.reset_shortcuts())
+    }));
+    c = c.child(text("Click a shortcut, then press the keys you want. Backspace removes it, Escape keeps it.").font(ty::SMALL.lh(17.0)).color(t.text3).wrap().w(inner).mb(4.0));
+    for sc in crate::app::shortcuts::SHORTCUTS {
+        let recording = s.recording_shortcut == Some(sc.id);
+        let label = s.shortcut_label(sc.id);
+        let id = sc.id;
+        let key = format!("sc-{id}");
+        let cap = row()
+            .key(key)
+            .h(28.0)
+            .min_w(96.0)
+            .px(10.0)
+            .center()
+            .radius(7.0)
+            .fill(if recording { t.accent_soft } else { t.field })
+            .border(1.0, if recording { t.accent } else { t.line })
+            .hover(t.hover)
+            .cursor(Cursor::Pointer)
+            .role("button")
+            .label(format!("{}: {}", sc.label, if label.is_empty() { "not set" } else { &label }))
+            .on_press(move |s: &mut App| s.recording_shortcut = if s.recording_shortcut == Some(id) { None } else { Some(id) })
+            .child(text(if recording { "Press keys…".to_string() } else if label.is_empty() { "Not set".to_string() } else { label }).font(ty::SMALL_STRONG).color(if recording { t.accent } else { t.text2 }));
+        c = c.child(row().w_full().py(7.0).gap(24.0).center_y().border_sides([0.0, 0.0, 1.0, 0.0], t.line).child(text(sc.label).font(ty::BODY).color(t.text).grow(1.0).min_w(0.0)).child(cap));
+    }
+
     c = c.child(section("ABOUT", t));
     c = c.child(setting(
         &format!("Tonearm {}", env!("CARGO_PKG_VERSION")),

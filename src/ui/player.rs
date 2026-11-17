@@ -151,6 +151,18 @@ pub fn signal_path(s: &App, t: &Theme) -> El {
     if s.player.loading {
         return row().key("signal").gap(6.0).center_y().px(8.0).h(24.0).child(text("Loading…").font(ty::NUM).color(t.text3).looping(rune::LoopSpec::opacity(1.2, 0.0, 0.35, 1.0)));
     }
+    if s.casting_remote() {
+        let name = s.cast_name().unwrap_or("").to_string();
+        return row()
+            .key("signal")
+            .gap(6.0)
+            .center_y()
+            .px(8.0)
+            .h(24.0)
+            .help(format!("{}\nPlaying on {name}: the speaker fetches the song from the server and decodes it itself.", song.quality_line()))
+            .child(icon(&icons::CAST, 12.0).color(t.accent))
+            .child(text(name).font(ty::SMALL_STRONG).color(t.accent).truncate().max_w(140.0));
+    }
     let (dot, label) = if st.token.is_none() {
         (t.text3, String::new())
     } else if let Some(tc) = transcode {
@@ -257,6 +269,7 @@ pub fn player_bar(s: &App, t: &Theme, w: f32) -> El {
     }
     let right = right
         .child(sleep_button(s, t, side >= 300.0))
+        .child(super::cast::button(s, t))
         .child(widgets::icon_button("lyrics", &icons::LYRICS, 15.0, if s.show_lyrics && s.now_playing { t.accent } else { t.text2 }, t, "Lyrics").on_press(|s: &mut App| {
             s.show_lyrics = !(s.show_lyrics && s.now_playing);
             s.now_playing = true;
@@ -396,7 +409,8 @@ pub fn now_playing(s: &App, t: &Theme, w: f32, h: f32, chrome: rune::ChromeInset
         .child(match s.player.status.token.and_then(|tok| s.player.transcodes.get(&tok)) {
             Some(tc) => row().w(info_w).justify_center().mt(4.0).child(text(format!("Streaming as {}", tc.label())).font(ty::SMALL).color(t.text3)),
             None => el(),
-        });
+        })
+        .child(if s.cast.is_some() { row().w(info_w).justify_center().mt(8.0).child(super::cast::banner(s, t)) } else { el() });
     let left = col().gap(if compact { 18.0 } else { 28.0 }).items_center().child(big_cover).child(info);
     let side_w = (w - info_w - 160.0).clamp(0.0, 520.0);
     // Below the close button and the tabs.

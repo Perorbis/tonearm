@@ -271,6 +271,13 @@ pub struct Settings {
     pub accounts: Vec<Account>,
     /// Each playlist's view order, by playlist id.
     pub playlist_sort: HashMap<String, ListSort>,
+    /// Keep a listening history on this computer.
+    pub history: bool,
+    /// Keyboard shortcuts changed from the defaults: action id to chord ("mod+shift+l"), or
+    /// empty for none.
+    pub shortcuts: HashMap<String, String>,
+    /// The interface's language ("de", "fr", …); empty follows the system.
+    pub language: String,
     /// Where no keychain exists (Linux development builds).
     pub token: Option<String>,
     pub salt: Option<String>,
@@ -302,6 +309,9 @@ impl Default for Settings {
             eq: EqSettings::default(),
             accounts: Vec::new(),
             playlist_sort: HashMap::new(),
+            history: true,
+            shortcuts: HashMap::new(),
+            language: String::new(),
             token: None,
             salt: None,
         }
@@ -336,6 +346,9 @@ impl Dirs {
     /// Songs kept for listening offline: data, not cache, so the system doesn't clear them.
     pub fn offline(&self) -> PathBuf {
         self.data.join("offline")
+    }
+    pub fn history(&self) -> PathBuf {
+        self.data.join("history")
     }
 }
 

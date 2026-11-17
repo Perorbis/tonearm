@@ -116,7 +116,10 @@ impl App {
     /// The slider position as a gain: a cubic curve, close to how loudness is heard.
     pub fn apply_gain(&mut self) {
         let v = if self.player.muted { 0.0 } else { self.player.volume };
-        self.engine.set_gain(v * v * v);
+        // A Chromecast or UPnP speaker takes the slider's position as its own volume.
+        if !self.cast_cmd(crate::cast::Cmd::Volume(v)) {
+            self.engine.set_gain(v * v * v);
+        }
     }
 
     pub fn set_volume(&mut self, v: f32, save: bool) {
@@ -190,19 +193,24 @@ impl App {
     /// Loads the current entry at `at` seconds, playing or paused.
     pub fn play_current(&mut self, at: f64, play: bool) {
         let Some(item) = self.queue.current_item().cloned() else {
-            self.engine.stop();
+            self.out_stop();
             return;
         };
         let Some(req) = self.request(item.id, &item.song) else { return };
         self.player.loading = true;
         self.player.scrobbled = false;
+        self.player.recorded = false;
         self.player.position = at;
         self.player.status.playing = play;
         self.player.status.position = at;
         self.player.status.duration = item.song.duration as f64;
         self.player.elapsed.set(fmt_time(at));
         self.restart_bars(at, item.song.duration as f64, false);
-        self.engine.load(req, at, play);
+        if self.casting_remote() {
+            self.cast_load(req.token, &item.song, at, play);
+        } else {
+            self.engine.load(req, at, play);
+        }
         self.preload_next();
         self.lyrics_for_current();
     }
@@ -216,6 +224,11 @@ impl App {
     /// the settings download ahead.
     pub fn preload_next(&mut self) {
         let mut reqs = Vec::new();
+        // A speaker fetching songs itself needs nothing downloaded here.
+        if self.casting_remote() {
+            self.engine.preload(reqs);
+            return;
+        }
         let Some(next) = self.queue.next_index() else {
             self.engine.preload(reqs);
             return;
@@ -281,7 +294,9 @@ impl App {
     }
 
     pub fn pause(&mut self) {
-        self.engine.pause();
+        if !self.cast_cmd(crate::cast::Cmd::Pause) {
+            self.engine.pause();
+        }
         self.player.status.playing = false;
         let (pos, dur) = (self.player.position, self.player.status.duration);
         self.restart_bars(pos, dur, false);
@@ -298,7 +313,9 @@ impl App {
             self.play_current(at, true);
             return;
         }
-        self.engine.play();
+        if !self.cast_cmd(crate::cast::Cmd::Play) {
+            self.engine.play();
+        }
         self.player.status.playing = true;
         let (pos, dur) = (self.player.position, self.player.status.duration);
         self.restart_bars(pos, dur, true);
@@ -339,7 +356,9 @@ impl App {
             self.play_current(secs, false);
             return;
         }
-        self.engine.seek(secs);
+        if !self.cast_cmd(crate::cast::Cmd::Seek(secs)) {
+            self.engine.seek(secs);
+        }
         self.player.position = secs;
         self.player.status.position = secs;
         self.player.elapsed.set(fmt_time(secs));
@@ -391,7 +410,7 @@ impl App {
                 let playing = self.player.status.playing;
                 self.play_current(0.0, playing);
             } else {
-                self.engine.stop();
+                self.out_stop();
                 self.player.status = Default::default();
             }
         } else {
@@ -493,7 +512,8 @@ impl App {
                     }
                 }
                 self.player.scrobbled = false;
-                let st = self.engine.status();
+                self.player.recorded = false;
+                let st = self.out_status();
                 let at = if st.token == Some(token) { st.position } else { 0.0 };
                 self.player.position = at;
                 self.player.status = st;
@@ -535,7 +555,7 @@ impl App {
                     self.player.anchor.at = self.clock;
                 }
                 // A fresh status every second keeps the format, device and buffer readouts true.
-                let st = self.engine.status();
+                let st = self.out_status();
                 if st.token == Some(token) {
                     let changed = st.output_rate != self.player.status.output_rate || st.resampling != self.player.status.resampling || st.device != self.player.status.device;
                     let duration = if st.duration > 0.0 { st.duration } else { self.player.status.duration };
@@ -552,6 +572,16 @@ impl App {
                         let id = item.song.id.clone();
                         let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
                         self.fire("Scrobble", move |c| c.scrobble(&id, true, Some(at)));
+                    }
+                }
+                if !self.player.recorded && self.settings.history && position >= scrobble_after(dur) {
+                    self.player.recorded = true;
+                    if let Some(song) = self.queue.current_item().map(|i| i.song.clone()) {
+                        let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+                        self.history.record(&song, at);
+                        if self.route == super::Route::History {
+                            self.quiet = false;
+                        }
                     }
                 }
                 if (position as u64).is_multiple_of(15) {
@@ -593,6 +623,17 @@ impl App {
                     self.player.status.playing = false;
                 }
             }
+        }
+    }
+
+    /// What plays and how: the engine's state, or the speaker's while casting.
+    pub fn out_status(&self) -> crate::audio::Status {
+        self.cast_status().unwrap_or_else(|| self.engine.status())
+    }
+
+    fn out_stop(&mut self) {
+        if !self.cast_cmd(crate::cast::Cmd::Stop) {
+            self.engine.stop();
         }
     }
 

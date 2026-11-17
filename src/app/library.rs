@@ -113,6 +113,7 @@ impl App {
             }
         self.art.set_account(&self.settings.tag());
         self.offline.set_account(&self.settings.tag());
+        self.history.set_account(&self.settings.tag());
         self.offline_mode = false;
         self.resume_downloads();
         self.login.adding = false;
@@ -186,6 +187,7 @@ impl App {
 
     /// Forgets everything shown from the server: before signing out or switching.
     fn reset_library(&mut self) {
+        self.stop_cast(false);
         self.engine.stop();
         self.client = None;
         self.server_name.clear();
@@ -249,7 +251,11 @@ impl App {
             Route::Favorites => self.load_favorites(),
             Route::Album(id) => self.load_album(&id),
             Route::Artist(id) => self.load_artist(&id),
-            Route::Playlist(id) => self.load_playlist(&id, false),
+            // A smart playlist's songs change with the library: fetched afresh each visit.
+            Route::Playlist(id) => {
+                let smart = self.playlist_is_smart(&id);
+                self.load_playlist(&id, smart)
+            }
             Route::Genre(g) => {
                 if !self.genre_pages.contains_key(&g) {
                     self.genre_pages.insert(g.clone(), Load::Loading);
@@ -260,6 +266,7 @@ impl App {
                 }
             }
             Route::Stats => self.load_stats(false),
+            Route::History => self.load_history(),
             Route::Search | Route::Settings | Route::Licenses | Route::Downloads => {}
             Route::Equalizer => self.ensure_eq_browser(),
         }
@@ -414,6 +421,20 @@ impl App {
         });
     }
 
+    /// The playlist, as its page or the list knows it.
+    fn playlist_info(&self, id: &str) -> Option<&crate::subsonic::Playlist> {
+        self.playlist_pages.get(id).and_then(Load::ready).or_else(|| self.playlists.ready()?.iter().find(|p| p.id == id))
+    }
+
+    pub fn playlist_is_smart(&self, id: &str) -> bool {
+        self.playlist_info(id).is_some_and(|p| p.is_smart(&self.settings.user))
+    }
+
+    /// Songs can be added to, removed from and moved in the playlist `id`.
+    pub fn playlist_editable(&self, id: &str) -> bool {
+        self.playlist_info(id).is_none_or(|p| p.editable(&self.settings.user))
+    }
+
     /// How the playlist `id` shows its songs.
     pub fn playlist_sort(&self, id: &str) -> ListSort {
         self.settings.playlist_sort.get(id).copied().unwrap_or_default()
@@ -469,6 +490,10 @@ impl App {
                 self.load_route();
             }
             Route::Favorites => self.load_favorites(),
+            Route::History => {
+                self.history.entries = None;
+                self.load_history();
+            }
             Route::Album(id) => {
                 self.album_pages.remove(&id);
                 self.load_album(&id);

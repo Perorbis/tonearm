@@ -1,0 +1,247 @@
+//! Casting, the app's side: the speaker picker, and steering what plays to a speaker.
+//!
+//! The queue stays here. For Chromecast and UPnP the engine stops and the speaker fetches each
+//! song from the server; its reports come back as the engine's events would (started, a tick a
+//! second, ended, failed), so playback, scrobbles, history and the sleep timer don't need to
+//! know. For AirPlay the engine plays on, into the speaker.
+
+use rune::Tx;
+
+use super::App;
+use crate::audio::{Event, Status};
+use crate::cast::{Cmd, Device, Discovery, Kind, Media, Remote, Update};
+
+pub struct Casting {
+    pub device: Device,
+    /// The session with a Chromecast or UPnP renderer; `None` for AirPlay.
+    pub remote: Option<Remote>,
+    pub connected: bool,
+    /// What the speaker last said.
+    pub status: Status,
+}
+
+#[derive(Default)]
+pub struct CastPicker {
+    pub open: bool,
+    pub devices: Vec<Device>,
+    pub discovery: Option<Discovery>,
+    /// Still listening for answers until then (app clock).
+    pub searching_until: f64,
+}
+
+/// The MIME type of a song file by its suffix, when the server didn't say.
+fn mime_of(suffix: &str, content_type: &str) -> String {
+    if !content_type.is_empty() {
+        return content_type.to_string();
+    }
+    match suffix.to_ascii_lowercase().as_str() {
+        "flac" => "audio/flac",
+        "mp3" => "audio/mpeg",
+        "m4a" | "mp4" | "aac" | "alac" => "audio/mp4",
+        "ogg" | "oga" | "opus" => "audio/ogg",
+        "wav" => "audio/wav",
+        "aiff" | "aif" => "audio/aiff",
+        _ => "application/octet-stream",
+    }
+    .to_string()
+}
+
+/// Formats Google's Default Media Receiver plays; others go as MP3.
+fn chromecast_plays(suffix: &str) -> bool {
+    matches!(suffix.to_ascii_lowercase().as_str(), "flac" | "mp3" | "m4a" | "mp4" | "aac" | "ogg" | "oga" | "opus" | "wav" | "webm")
+}
+
+impl App {
+    pub fn casting_remote(&self) -> bool {
+        self.cast.as_ref().is_some_and(|c| c.remote.is_some())
+    }
+
+    /// The speaker's name while casting.
+    pub fn cast_name(&self) -> Option<&str> {
+        self.cast.as_ref().map(|c| c.device.name.as_str())
+    }
+
+    /// Opens or closes the speaker picker; opening looks for speakers.
+    pub fn open_cast_menu(&mut self, _tx: &mut Tx) {
+        if self.cast_picker.open {
+            self.close_cast_picker();
+        } else {
+            self.cast_picker.open = true;
+            self.search_speakers();
+        }
+    }
+
+    pub fn close_cast_picker(&mut self) {
+        self.cast_picker.open = false;
+        // Nothing listens on the network while the picker is closed.
+        self.cast_picker.discovery = None;
+    }
+
+    pub fn search_speakers(&mut self) {
+        self.cast_picker.searching_until = self.clock + 6.0;
+        let bus = self.bus.clone();
+        let found = move |d: Device| bus.send(Box::new(move |s: &mut App| s.speaker_found(d)));
+        match &self.cast_picker.discovery {
+            Some(d) => d.search_again(found),
+            None => self.cast_picker.discovery = Some(crate::cast::discover(found)),
+        }
+    }
+
+    fn speaker_found(&mut self, d: Device) {
+        let list = &mut self.cast_picker.devices;
+        match list.iter_mut().find(|x| x.id == d.id) {
+            Some(x) => *x = d,
+            None => list.push(d),
+        }
+        list.sort_by(|a, b| (a.kind as u8, a.name.to_lowercase()).cmp(&(b.kind as u8, b.name.to_lowercase())));
+        if !self.cast_picker.open {
+            self.quiet = true;
+        }
+    }
+
+    /// Plays on `d` from here on, where the song is now.
+    pub fn cast_to(&mut self, d: Device) {
+        self.close_cast_picker();
+        if d.needs_pairing {
+            self.toast(format!("{} asks for AirPlay 2 pairing or a password, which Tonearm can't do yet", d.name));
+            return;
+        }
+        if self.cast.as_ref().is_some_and(|c| c.device.id == d.id) {
+            return;
+        }
+        self.stop_cast(false);
+        let at = self.position_now();
+        let playing = self.player.status.playing;
+        let name = d.name.clone();
+        if d.kind == Kind::AirPlay {
+            self.engine.set_device(Some(d.airplay_output()));
+            self.cast = Some(Casting { device: d, remote: None, connected: true, status: Status::default() });
+            self.toast(format!("Playing on {name}"));
+            return;
+        }
+        self.engine.stop();
+        let bus = self.bus.clone();
+        let remote = Remote::connect(d.clone(), move |u| bus.send(Box::new(move |s: &mut App| s.on_cast(u))));
+        self.cast = Some(Casting { device: d, remote: Some(remote), connected: false, status: Status::default() });
+        self.toast(format!("Connecting to {name}…"));
+        if self.queue.current_item().is_some() {
+            self.play_current(at, playing);
+        }
+    }
+
+    /// Back to this computer; `resume` carries on here where the speaker was.
+    pub fn stop_cast(&mut self, resume: bool) {
+        let Some(c) = self.cast.take() else { return };
+        if c.remote.is_none() {
+            self.engine.set_device(self.settings.device.clone());
+            return;
+        }
+        let at = self.position_now();
+        drop(c);
+        self.player.status.token = None;
+        if resume && self.queue.current_item().is_some() {
+            self.play_current(at, false);
+        }
+    }
+
+    /// Sends the current song to the speaker (from `play_current`).
+    pub fn cast_load(&mut self, token: u64, song: &crate::subsonic::Song, at: f64, play: bool) {
+        let Some(client) = self.client.clone() else { return };
+        let Some(c) = &self.cast else { return };
+        let host = c.device.host;
+        let kind = c.device.kind;
+        let reach = |u: String| crate::cast::reachable_url(&u, host);
+        let mp3 = (reach(client.transcode_url(&song.id, "mp3", 320)), "audio/mpeg".to_string());
+        let (url, mime) = match self.effective_transcode() {
+            Some(tc) => (reach(client.transcode_url(&song.id, tc.format.param(), tc.bit_rate)), if tc.format == crate::config::Codec::Mp3 { "audio/mpeg".into() } else { "audio/ogg".into() }),
+            None if kind == Kind::Chromecast && !chromecast_plays(&song.suffix) => mp3.clone(),
+            None => (reach(client.stream_url(&song.id)), mime_of(&song.suffix, &song.content_type)),
+        };
+        let fallback = (url != mp3.0).then_some(mp3);
+        let media = Media {
+            token,
+            url,
+            mime,
+            fallback,
+            title: song.title.clone(),
+            artist: song.artist_line().to_string(),
+            album: song.album.clone(),
+            art_url: if song.cover_art.is_empty() { String::new() } else { reach(client.cover_url(&song.cover_art, 600)) },
+            duration: song.duration as f64,
+            start: at,
+            play,
+        };
+        if let Some(c) = &mut self.cast {
+            c.status = Status { token: None, position: at, duration: song.duration as f64, playing: play, buffering: true, device: c.device.name.clone(), ..Default::default() };
+            if let Some(r) = &c.remote {
+                r.send(Cmd::Load(Box::new(media)));
+            }
+        }
+    }
+
+    /// Sends a command to the speaker, when one plays.
+    pub fn cast_cmd(&self, cmd: Cmd) -> bool {
+        match self.cast.as_ref().and_then(|c| c.remote.as_ref()) {
+            Some(r) => {
+                r.send(cmd);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// The speaker's state, shaped as the engine's.
+    pub fn cast_status(&self) -> Option<Status> {
+        self.cast.as_ref().filter(|c| c.remote.is_some()).map(|c| c.status.clone())
+    }
+
+    fn on_cast(&mut self, u: Update) {
+        if !self.casting_remote() {
+            return;
+        }
+        match u {
+            Update::Connected => {
+                if let Some(c) = &mut self.cast {
+                    c.connected = true;
+                }
+            }
+            Update::Position { token, position, duration, playing, buffering } => {
+                let Some(c) = &mut self.cast else { return };
+                let first = c.status.token != Some(token);
+                c.status.token = Some(token);
+                c.status.position = position;
+                c.status.duration = duration;
+                c.status.playing = playing;
+                c.status.buffering = buffering;
+                if !self.player.plays.contains_key(&token) {
+                    return;
+                }
+                if first {
+                    self.on_engine(Event::Started { token });
+                    return;
+                }
+                // Paused or played from the speaker itself (or its remote).
+                if playing != self.player.status.playing && !buffering {
+                    self.player.status.playing = playing;
+                    let dur = self.player.status.duration;
+                    self.restart_bars(position, dur, playing);
+                    self.update_media();
+                    self.quiet = false;
+                }
+                self.on_engine(Event::Second { token, position });
+                // A position that jumped (a seek on the speaker) moves the bar there.
+                if (self.position_now() - position).abs() > 2.0 {
+                    let dur = self.player.status.duration;
+                    self.restart_bars(position, dur, playing);
+                }
+            }
+            Update::Ended { token } => self.on_engine(Event::Ended { token }),
+            Update::Failed { token, message } => self.on_engine(Event::Failed { token, message }),
+            Update::Lost(message) => {
+                let name = self.cast_name().unwrap_or("the speaker").to_string();
+                self.toast(format!("Stopped casting to {name}: {message}"));
+                self.stop_cast(true);
+            }
+        }
+    }
+}

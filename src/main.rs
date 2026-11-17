@@ -12,9 +12,12 @@
 mod app;
 mod art;
 mod audio;
+mod cast;
 mod config;
 mod media;
 mod network;
+mod history;
+mod i18n;
 mod offline;
 mod queue;
 mod subsonic;
