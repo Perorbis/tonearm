@@ -42,6 +42,14 @@ Electron.
   [AutoEq](https://github.com/jaakkopasanen/AutoEq) and apply the correction, pick a built-in
   preset, or import a ParametricEQ.txt; it runs in the audio callback, so changes are heard at
   once, and off it touches nothing.
+- **Cast to speakers:** the speaker button in the player bar lists the AirPlay, Chromecast and
+  UPnP/DLNA speakers on the network (it looks only while the list is open). Chromecast and UPnP
+  speakers fetch each song from the server themselves (originals where they can play them, else
+  MP3 320), so the server must be reachable from them; Tonearm keeps the queue, radio, scrobbles
+  and history going and follows along. AirPlay speakers get the sound from Tonearm (lossless
+  16-bit/44.1 kHz ALAC, about two seconds behind, as AirPlay works), so gapless, crossfade and the
+  EQ apply. AirPlay speakers that ask for a password, a PIN or AirPlay 2 pairing aren't supported
+  yet; on a Mac they still work as the system output.
 - **Sleep timer:** stop after 15 minutes to 1½ hours (fading out), or at the end of the song or
   the album.
 - **Several servers:** sign in to more than one Navidrome and switch between them in Settings or
@@ -62,7 +70,11 @@ Electron.
   device (and Tonearm resumes yours at launch).
 - **Radio from any song or artist:** the server's similar songs, topped up from the artist and
   the genre, and extended automatically as it plays.
-- **Library management:** favorite songs, albums and artists; rate songs 1–5 stars; create,
+- **Smart playlists:** Navidrome's smart playlists (`.nsp` files) are marked as such, refresh on
+  each visit and stay read-only, as do other people's playlists.
+- **Listening history:** every song played past its halfway mark (or four minutes) is kept on
+  this computer, by day, on the History page; pause or clear it there or in Settings.
+- **Library management:** favorite songs, albums and artists; rate songs, albums and artists 1–5 stars; create,
   rename and delete playlists and add or remove songs; sort a playlist's view (title, artist,
   album, duration, year, recently added, most played, rating) or reverse it, without changing the
   playlist; ask the server to rescan.
@@ -79,13 +91,16 @@ Electron.
   themes follow the system.
 - **System integration:** media keys, Now Playing in macOS Control Center, the Windows media
   overlay, scrobbling (play counts, Last.fm via the server), native context menus.
+- **In your language:** English, Deutsch, Español, Français, Italiano, Nederlands, Português and
+  Svenska, following the system unless Settings → Language says otherwise.
 - **Credentials stay safe:** the password is never stored, only the salted Subsonic token, in
   the macOS Keychain or the Windows Credential Manager.
 
-Keys: <kbd>Space</kbd> play/pause, <kbd>⌘/Ctrl</kbd>+<kbd>←</kbd>/<kbd>→</kbd> previous/next,
+Keys (all of them can be changed in Settings → Keyboard shortcuts): <kbd>Space</kbd> play/pause, <kbd>⌘/Ctrl</kbd>+<kbd>←</kbd>/<kbd>→</kbd> previous/next,
 <kbd>←</kbd>/<kbd>→</kbd> seek 10 s, <kbd>⌘/Ctrl</kbd>+<kbd>↑</kbd>/<kbd>↓</kbd> volume,
 <kbd>⌘/Ctrl</kbd>+<kbd>F</kbd> search, <kbd>⌘/Ctrl</kbd>+<kbd>K</kbd> quick navigation, <kbd>⌘/Ctrl</kbd>+<kbd>L</kbd> Now Playing,
 <kbd>⌘/Ctrl</kbd>+<kbd>[</kbd>/<kbd>]</kbd> back/forward, <kbd>⌘/Ctrl</kbd>+<kbd>R</kbd> refresh,
+<kbd>⌘/Ctrl</kbd>+<kbd>Y</kbd> history, <kbd>⌘/Ctrl</kbd>+<kbd>U</kbd> queue, <kbd>⌘/Ctrl</kbd>+<kbd>S</kbd> shuffle,
 <kbd>⌘/Ctrl</kbd>+<kbd>,</kbd> settings. Double-click a song to play it with the list around it;
 right-click anything for more.
 
@@ -137,6 +152,10 @@ For development, `cargo run` opens the window on macOS, Windows or Linux.
 | Metered-connection detection (Network.framework, Windows connection cost) | `src/network.rs` |
 | Offline downloads | `src/offline.rs`, `src/app/downloads.rs` |
 | Quick navigation, sleep timer, drag and drop, EQ presets | `src/app/palette.rs`, `sleep.rs`, `drag.rs`, `eq.rs` |
+| Casting: discovery (mDNS, SSDP), Chromecast (Cast v2), UPnP AVTransport | `src/cast/`, `src/app/cast.rs` |
+| AirPlay output (RAOP: RTSP, RTP, uncompressed ALAC, timing and resends) | `src/audio/raop.rs` |
+| Listening history, keyboard shortcuts | `src/history.rs`, `src/app/shortcuts.rs` |
+| Translations (`tr`/`trf`, a table per language) | `src/i18n/` |
 
 ## Licenses
 
@@ -167,6 +186,12 @@ stream and decode every song in the library, check that a 24-bit FLAC decodes bi
 ffmpeg decodes it (`TONEARM_TEST_REFERENCE=<ffmpeg -f s32le output>`), seek ahead of a download,
 and play an album through the queue on a virtual device at 16× speed, checking gapless hand-offs,
 the device following each song's sample rate, scrobbles and the queue sync.
+
+`TONEARM_TEST_AIRPLAY=host:port` also plays a song to an AirPlay receiver, such as
+shairport-sync in classic mode (`docker run --net host --entrypoint shairport-sync
+mikebrady/shairport-sync:classic --port=5011 -m metadata -o stdout > out.raw`), and checks the
+clock, pausing and seeking. UPnP is tested against a pretend renderer, and the translation tables
+against every string the code marks (`tr`/`trf`).
 
 `TONEARM_VIRTUAL_OUTPUT=<speed>` plays to a virtual device (for machines without sound);
 `TONEARM_SYNC=1` with `TONEARM_SERVER`, `_USER` and `_PASS` makes server calls synchronous, for

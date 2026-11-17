@@ -5,6 +5,7 @@
 use rune::{Drag, Phase, Picked, Tx};
 
 use super::{App, Load};
+use crate::i18n::{tr, trf};
 use crate::subsonic::Song;
 
 /// What's being dragged.
@@ -40,10 +41,10 @@ impl Target {
         match self {
             Target::Playlist(id) => {
                 let name = s.playlists.ready().and_then(|l| l.iter().find(|p| p.id == *id)).map_or("playlist".to_string(), |p| p.name.clone());
-                format!("Add to {name}")
+                trf("Add to {name}", &[("name", &name)])
             }
-            Target::QueueRow(_) | Target::PlaylistRow(_) => "Move here".to_string(),
-            Target::Queue => "Add to queue".to_string(),
+            Target::QueueRow(_) | Target::PlaylistRow(_) => tr("Move here").to_string(),
+            Target::Queue => tr("Add to queue").to_string(),
         }
     }
 }
@@ -160,7 +161,7 @@ impl App {
         let pid = id.to_string();
         self.fetch(move |c| c.set_playlist_songs(&pid, &ids), move |s, r| {
             if let Err(e) = r {
-                s.toast(format!("Couldn't reorder: {e}"));
+                s.toast(trf("Couldn't reorder: {e}", &[("e", &e)]));
                 s.load_playlist(&key, true);
             }
         });

@@ -1,6 +1,7 @@
 //! The speaker picker: this computer, and the AirPlay, Chromecast and UPnP speakers on the
 //! network, found while it's open.
 
+use crate::i18n::{tr, trf};
 use rune::{Color, Cursor, El, col, el, icon, row, text};
 
 use super::icons;
@@ -12,8 +13,8 @@ use crate::cast::{Device, Kind};
 pub fn button(s: &App, t: &Theme) -> El {
     let on = s.cast.is_some();
     let label = match s.cast_name() {
-        Some(n) => format!("Playing on {n}"),
-        None => "Play on a speaker".to_string(),
+        Some(n) => trf("Playing on {name}", &[("name", &n)]),
+        None => tr("Play on a speaker").to_string(),
     };
     super::widgets::icon_button("cast", if s.cast.as_ref().is_some_and(|c| c.device.kind == Kind::AirPlay) { &icons::AIRPLAY } else { &icons::CAST }, 15.0, if on { t.accent } else { t.text2 }, t, &label)
         .on_press_tx(|s: &mut App, tx: &mut rune::Tx| s.open_cast_menu(tx))
@@ -57,10 +58,10 @@ fn device_row(key: String, ic: &'static rune::Icon, name: &str, sub: &str, curre
 fn sub_line(d: &Device, s: &App) -> String {
     let current = s.cast.as_ref().is_some_and(|c| c.device.id == d.id);
     if d.needs_pairing {
-        return "Needs AirPlay 2 pairing (not supported yet)".to_string();
+        return tr("Needs AirPlay 2 pairing (not supported yet)").to_string();
     }
     if current && s.cast.as_ref().is_some_and(|c| !c.connected) {
-        return "Connecting…".to_string();
+        return tr("Connecting…").to_string();
     }
     d.model.clone()
 }
@@ -71,7 +72,7 @@ pub fn panel(s: &App, t: &Theme) -> El {
     }
     let searching = s.clock < s.cast_picker.searching_until;
     let mut list = col().w_full().padding(6.0).gap(1.0);
-    list = list.child(device_row("cast-local".into(), &icons::VOLUME, "This computer", &s.player.status.device, s.cast.is_none(), true, t).on_press(|s: &mut App| {
+    list = list.child(device_row("cast-local".into(), &icons::VOLUME, tr("This computer"), &s.player.status.device, s.cast.is_none(), true, t).on_press(|s: &mut App| {
         s.close_cast_picker();
         s.stop_cast(true);
     }));
@@ -88,9 +89,9 @@ pub fn panel(s: &App, t: &Theme) -> El {
         }
     }
     let status = if searching {
-        "Looking for speakers…"
+        tr("Looking for speakers…")
     } else if s.cast_picker.devices.is_empty() {
-        "No speakers found on this network."
+        tr("No speakers found on this network.")
     } else {
         ""
     };
@@ -101,8 +102,8 @@ pub fn panel(s: &App, t: &Theme) -> El {
         .pb(14.0)
         .gap(8.0)
         .border_sides([1.0, 0.0, 0.0, 0.0], t.line)
-        .child(row().w_full().justify_between().center_y().child(text(status).font(ty::SMALL).color(t.text3)).child(if searching { el() } else { super::widgets::link("cast-search", "Search again", t).on_press(|s: &mut App| s.search_speakers()) }))
-        .child(text("Chromecast and UPnP speakers fetch songs from your server themselves, so it has to be reachable from them. AirPlay speakers get the sound from Tonearm.").font(ty::SMALL.lh(16.0)).color(t.text3).wrap().w(288.0));
+        .child(row().w_full().justify_between().center_y().child(text(status).font(ty::SMALL).color(t.text3)).child(if searching { el() } else { super::widgets::link("cast-search", tr("Search again"), t).on_press(|s: &mut App| s.search_speakers()) }))
+        .child(text(tr("Chromecast and UPnP speakers fetch songs from your server themselves, so it has to be reachable from them. AirPlay speakers get the sound from Tonearm.")).font(ty::SMALL.lh(16.0)).color(t.text3).wrap().w(288.0));
     let card = col()
         .key("cast-panel")
         .w(320.0)
@@ -111,7 +112,7 @@ pub fn panel(s: &App, t: &Theme) -> El {
         .border(1.0, t.line)
         .shadow(20.0, 60.0, t.shadow)
         .clip_rounded(14.0)
-        .child(text("Play on").font(ty::HEADING).color(t.text).px(16.0).pt(14.0).pb(4.0))
+        .child(text(tr("Play on")).font(ty::HEADING).color(t.text).px(16.0).pt(14.0).pb(4.0))
         .child(col().w_full().max_h(380.0).scroll(rune::ScrollSpec { stick_bottom: false }).child(list))
         .child(foot)
         .on_press(|_: &mut App| {});
@@ -134,5 +135,5 @@ pub fn banner(s: &App, t: &Theme) -> El {
         .radius(12.0)
         .fill(t.accent_soft)
         .child(icon(if s.cast.as_ref().is_some_and(|c| c.device.kind == Kind::AirPlay) { &icons::AIRPLAY } else { &icons::CAST }, 12.0).color(t.accent))
-        .child(text(format!("Playing on {name}")).font(ty::SMALL_STRONG).color(t.accent))
+        .child(text(trf("Playing on {name}", &[("name", &name)])).font(ty::SMALL_STRONG).color(t.accent))
 }

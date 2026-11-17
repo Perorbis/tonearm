@@ -8,6 +8,7 @@ use super::icons;
 use super::theme::{PAGE_PAD, ROW_H, TILE_GAP, Theme, ty};
 use super::widgets::{self, ListRef, RowCtx, album_tile, artist_tile, track_row};
 use crate::app::{App, Load, Route};
+use crate::i18n::{tr, trf};
 use crate::subsonic::{Album, AlbumListKind, Artist};
 
 /// Gives a list getter the signature virtual rows need (the slice borrows the state).
@@ -63,30 +64,30 @@ fn shelf(s: &App, key: &str, title: &str, albums: &Load<Vec<Album>>, t: &Theme, 
 }
 
 pub fn home(s: &App, t: &Theme) -> El {
-    let refresh = widgets::icon_button("home-refresh", &icons::REFRESH, 15.0, t.text2, t, "Refresh").on_press(|s: &mut App| s.load_home(true));
+    let refresh = widgets::icon_button("home-refresh", &icons::REFRESH, 15.0, t.text2, t, tr("Refresh")).on_press(|s: &mut App| s.load_home(true));
     let detail = (!s.server_name.is_empty()).then(|| s.server_name.clone());
-    let mut page = col().w_full().pb(40.0).child(page_header("Listen Now", detail, Some(refresh), t));
+    let mut page = col().w_full().pb(40.0).child(page_header(tr("Listen Now"), detail, Some(refresh), t));
     if let Some(item) = s.queue.current_item() {
         page = page.child(continue_card(s, &item.song, t));
     }
     let see_all = |key: &str, kind: AlbumListKind| {
-        widgets::link(key, "See all", t).on_press(move |s: &mut App| {
+        widgets::link(key, tr("See all"), t).on_press(move |s: &mut App| {
             s.set_album_sort(kind);
             s.navigate(Route::Albums);
         })
     };
     let shelves = [
-        shelf(s, "shelf-recent", "Recently played", &s.home.recent, t, Some(see_all("all-recent", AlbumListKind::Recent))),
-        shelf(s, "shelf-new", "Recently added", &s.home.newest, t, Some(see_all("all-new", AlbumListKind::Newest))),
-        shelf(s, "shelf-frequent", "Most played", &s.home.frequent, t, Some(see_all("all-frequent", AlbumListKind::Frequent))),
-        shelf(s, "shelf-starred", "Favorite albums", &s.home.starred, t, Some(see_all("all-starred", AlbumListKind::Starred))),
+        shelf(s, "shelf-recent", tr("Recently played"), &s.home.recent, t, Some(see_all("all-recent", AlbumListKind::Recent))),
+        shelf(s, "shelf-new", tr("Recently added"), &s.home.newest, t, Some(see_all("all-new", AlbumListKind::Newest))),
+        shelf(s, "shelf-frequent", tr("Most played"), &s.home.frequent, t, Some(see_all("all-frequent", AlbumListKind::Frequent))),
+        shelf(s, "shelf-starred", tr("Favorite albums"), &s.home.starred, t, Some(see_all("all-starred", AlbumListKind::Starred))),
         shelf(
             s,
             "shelf-random",
-            "Discover",
+            tr("Discover"),
             &s.home.random,
             t,
-            Some(widgets::link("discover-more", "Shuffle", t).on_press(|s: &mut App| {
+            Some(widgets::link("discover-more", tr("Shuffle"), t).on_press(|s: &mut App| {
                 s.home.random = Load::Idle;
                 s.load_home(false);
             })),
@@ -118,7 +119,7 @@ fn continue_card(s: &App, song: &crate::subsonic::Song, t: &Theme) -> El {
                 .grow(1.0)
                 .min_w(0.0)
                 .gap(4.0)
-                .child(text(if playing { "NOW PLAYING" } else { "CONTINUE LISTENING" }).font(ty::CAPTION).color(t.text2))
+                .child(text(if playing { tr("NOW PLAYING") } else { tr("CONTINUE LISTENING") }).font(ty::CAPTION).color(t.text2))
                 .child(text(song.title.clone()).font(ty::TITLE).color(t.text).truncate())
                 .child(text(format!("{} · {}", song.artist_line(), song.album)).font(ty::BODY).color(t.text2).truncate()),
         )
@@ -130,7 +131,7 @@ fn continue_card(s: &App, song: &crate::subsonic::Song, t: &Theme) -> El {
                 .fill(t.text)
                 .hover(t.bg.alpha(0.12))
                 .cursor(Cursor::Pointer)
-                .label(if playing { "Pause" } else { "Play" })
+                .label(if playing { tr("Pause") } else { tr("Play") })
                 .on_press(|s: &mut App| s.toggle_play())
                 .child(icon(if playing { &icons::PAUSE } else { &icons::PLAY }, 20.0).color(t.bg)),
         )
@@ -138,15 +139,15 @@ fn continue_card(s: &App, song: &crate::subsonic::Song, t: &Theme) -> El {
 
 fn sort_label(k: AlbumListKind) -> &'static str {
     match k {
-        AlbumListKind::Newest => "Recently added",
-        AlbumListKind::Recent => "Recently played",
-        AlbumListKind::Frequent => "Most played",
-        AlbumListKind::Random => "Random",
-        AlbumListKind::Starred => "Favorites",
-        AlbumListKind::Highest => "Top rated",
-        AlbumListKind::ByName => "Title",
-        AlbumListKind::ByArtist => "Artist",
-        AlbumListKind::ByYear => "Year",
+        AlbumListKind::Newest => tr("Recently added"),
+        AlbumListKind::Recent => tr("Recently played"),
+        AlbumListKind::Frequent => tr("Most played"),
+        AlbumListKind::Random => tr("Random"),
+        AlbumListKind::Starred => tr("Favorites"),
+        AlbumListKind::Highest => tr("Top rated"),
+        AlbumListKind::ByName => tr("Title"),
+        AlbumListKind::ByArtist => tr("Artist"),
+        AlbumListKind::ByYear => tr("Year"),
     }
 }
 
@@ -174,7 +175,7 @@ fn sort_menu(current: AlbumListKind, t: &Theme) -> El {
         .hover(t.hover)
         .cursor(Cursor::Pointer)
         .role("combobox")
-        .label("Sort albums")
+        .label(tr("Sort albums"))
         .on_press_tx(move |_: &mut App, tx: &mut Tx| {
             let items = SORTS.map(|k| PopupItem::new(k.param(), sort_label(k)).checked(k == current));
             tx.popup_menu(PopupMenu::new().items(items), "album-sort", |s: &mut App, picked, _| {
@@ -221,13 +222,13 @@ pub fn album_grid(key: &str, count: usize, w: f32, t: &Theme, get: impl for<'a> 
 
 pub fn albums(s: &App, t: &Theme, w: f32) -> El {
     let inner = w - PAGE_PAD * 2.0;
-    let detail = if s.albums.done { Some(format!("{} albums", s.albums.items.len())) } else { None };
-    let mut page = col().w_full().pb(40.0).child(page_header("Albums", detail, Some(sort_menu(s.album_sort, t)), t));
+    let detail = if s.albums.done { Some(trf("{n} albums", &[("n", &s.albums.items.len())])) } else { None };
+    let mut page = col().w_full().pb(40.0).child(page_header(tr("Albums"), detail, Some(sort_menu(s.album_sort, t)), t));
     if let Some(e) = &s.albums.error {
         return page.child(widgets::error_box(t, e));
     }
     if s.albums.items.is_empty() {
-        return page.child(if s.albums.loading || !s.albums.done { widgets::loading(t, "Loading albums…") } else { widgets::empty(t, "No albums", "Your library is empty.") });
+        return page.child(if s.albums.loading || !s.albums.done { widgets::loading(t, tr("Loading albums…")) } else { widgets::empty(t, tr("No albums"), tr("Your library is empty.")) });
     }
     page = page.child(el().px(PAGE_PAD).child(album_grid("album-grid", s.albums.items.len(), inner, t, |s| &s.albums.items, Some(|s: &mut App| s.load_more_albums()))));
     page
@@ -238,10 +239,10 @@ pub fn artists(s: &App, t: &Theme, w: f32) -> El {
     let mut page = col().w_full().pb(40.0);
     let list = match &s.artists {
         Load::Ready(l) => l,
-        Load::Failed(e) => return page.child(page_header("Artists", None, None, t)).child(widgets::error_box(t, e)),
-        _ => return page.child(page_header("Artists", None, None, t)).child(widgets::loading(t, "Loading artists…")),
+        Load::Failed(e) => return page.child(page_header(tr("Artists"), None, None, t)).child(widgets::error_box(t, e)),
+        _ => return page.child(page_header(tr("Artists"), None, None, t)).child(widgets::loading(t, tr("Loading artists…"))),
     };
-    page = page.child(page_header("Artists", Some(format!("{} artists", list.len())), None, t));
+    page = page.child(page_header(tr("Artists"), Some(trf("{n} artists", &[("n", &list.len())])), None, t));
     let (cols, tile) = grid_dims(inner, 140.0);
     let rows = list.len().div_ceil(cols);
     let tt = *t;
@@ -300,9 +301,9 @@ pub fn song_list(
 }
 
 pub fn list_header(w: f32, show_album: bool, t: &Theme) -> El {
-    let mut r = row().w(w).h(30.0).px(12.0).gap(12.0).center_y().mb(4.0).child(el().w(40.0)).child(text("TITLE").font(ty::CAPTION).color(t.text3).grow(1.0));
+    let mut r = row().w(w).h(30.0).px(12.0).gap(12.0).center_y().mb(4.0).child(el().w(40.0)).child(text(tr("TITLE")).font(ty::CAPTION).color(t.text3).grow(1.0));
     if show_album && w > 640.0 {
-        r = r.child(text("ALBUM").font(ty::CAPTION).color(t.text3).w((w * 0.28).min(280.0)));
+        r = r.child(text(tr("ALBUM")).font(ty::CAPTION).color(t.text3).w((w * 0.28).min(280.0)));
     }
     if show_album && w > 520.0 {
         r = r.child(el().w(52.0));
@@ -318,17 +319,17 @@ pub fn songs(s: &App, t: &Theme, w: f32) -> El {
     let inner = w - PAGE_PAD * 2.0;
     let shuffle = widgets::pill("songs-shuffle", "Shuffle all", Some(&icons::SHUFFLE), true, t).on_press(|s: &mut App| {
         s.fetch(|c| c.random_songs(200, None), |s, r| match r {
-            Ok(songs) => s.play_songs(songs, 0, "Shuffle all", false),
+            Ok(songs) => s.play_songs(songs, 0, tr("Shuffle all"), false),
             Err(e) => s.toast(e),
         })
     });
-    let detail = s.songs.done.then(|| format!("{} songs", s.songs.items.len()));
-    let mut page = col().w_full().pb(40.0).child(page_header("Songs", detail, Some(shuffle), t));
+    let detail = s.songs.done.then(|| trf("{n} songs", &[("n", &s.songs.items.len())]));
+    let mut page = col().w_full().pb(40.0).child(page_header(tr("Songs"), detail, Some(shuffle), t));
     if let Some(e) = &s.songs.error {
         return page.child(widgets::error_box(t, e));
     }
     if s.songs.items.is_empty() {
-        return page.child(widgets::loading(t, "Loading songs…"));
+        return page.child(widgets::loading(t, tr("Loading songs…")));
     }
     page = page.child(
         col()
@@ -341,11 +342,11 @@ pub fn songs(s: &App, t: &Theme, w: f32) -> El {
 
 pub fn genres(s: &App, t: &Theme, w: f32) -> El {
     let inner = w - PAGE_PAD * 2.0;
-    let page = col().w_full().pb(40.0).child(page_header("Genres", None, None, t));
+    let page = col().w_full().pb(40.0).child(page_header(tr("Genres"), None, None, t));
     let list = match &s.genres {
         Load::Ready(l) => l,
         Load::Failed(e) => return page.child(widgets::error_box(t, e)),
-        _ => return page.child(widgets::loading(t, "Loading genres…")),
+        _ => return page.child(widgets::loading(t, tr("Loading genres…"))),
     };
     let (cols, tile) = grid_dims(inner, 200.0);
     let cards: Vec<El> = list
@@ -366,7 +367,7 @@ pub fn genres(s: &App, t: &Theme, w: f32) -> El {
                 .hover(Color::WHITE.alpha(0.08))
                 .on_press(move |s: &mut App| s.navigate(Route::Genre(name.clone())))
                 .child(text(g.value.clone()).font(ty::HEADING).color(Color::WHITE).truncate())
-                .child(text(format!("{} albums · {} songs", g.album_count, g.song_count)).font(ty::SMALL).color(Color::WHITE.alpha(0.8)))
+                .child(text(trf("{albums} albums · {songs} songs", &[("albums", &g.album_count), ("songs", &g.song_count)])).font(ty::SMALL).color(Color::WHITE.alpha(0.8)))
         })
         .collect();
     let mut grid = col().px(PAGE_PAD).gap(TILE_GAP);
@@ -382,36 +383,36 @@ pub fn favorites(s: &App, t: &Theme, w: f32) -> El {
     let mut page = col().w_full().pb(40.0);
     let fav = match &s.favorites {
         Load::Ready(f) => f,
-        Load::Failed(e) => return page.child(page_header("Favorites", None, None, t)).child(widgets::error_box(t, e)),
-        _ => return page.child(page_header("Favorites", None, None, t)).child(widgets::loading(t, "Loading favorites…")),
+        Load::Failed(e) => return page.child(page_header(tr("Favorites"), None, None, t)).child(widgets::error_box(t, e)),
+        _ => return page.child(page_header(tr("Favorites"), None, None, t)).child(widgets::loading(t, tr("Loading favorites…"))),
     };
-    let play = widgets::pill("fav-play", "Play", Some(&icons::PLAY), true, t).on_press(|s: &mut App| {
+    let play = widgets::pill("fav-play", tr("Play"), Some(&icons::PLAY), true, t).on_press(|s: &mut App| {
         let (songs, name) = s.list_songs(&ListRef::Favorites);
         s.play_songs(songs, 0, name, false);
     });
-    let shuffle = widgets::pill("fav-shuffle", "Shuffle", Some(&icons::SHUFFLE), false, t).on_press(|s: &mut App| {
+    let shuffle = widgets::pill("fav-shuffle", tr("Shuffle"), Some(&icons::SHUFFLE), false, t).on_press(|s: &mut App| {
         let (songs, name) = s.list_songs(&ListRef::Favorites);
         s.play_songs(songs, 0, name, true);
     });
-    let detail = format!("{} songs · {} albums · {} artists", fav.songs.len(), fav.albums.len(), fav.artists.len());
-    page = page.child(page_header("Favorites", Some(detail), Some(row().gap(10.0).child(play).child(shuffle)), t));
+    let detail = trf("{songs} songs · {albums} albums · {artists} artists", &[("songs", &fav.songs.len()), ("albums", &fav.albums.len()), ("artists", &fav.artists.len())]);
+    page = page.child(page_header(tr("Favorites"), Some(detail), Some(row().gap(10.0).child(play).child(shuffle)), t));
     if fav.songs.is_empty() && fav.albums.is_empty() && fav.artists.is_empty() {
-        return page.child(widgets::empty(t, "Nothing here yet", "Tap the heart on songs, albums and artists you love."));
+        return page.child(widgets::empty(t, tr("Nothing here yet"), tr("Tap the heart on songs, albums and artists you love.")));
     }
     if !fav.albums.is_empty() {
         let tiles = row().gap(TILE_GAP).px(PAGE_PAD).children(fav.albums.iter().map(|a| album_tile(s, a, 168.0, t, None)));
-        page = page.child(col().w_full().pb(30.0).child(el().px(PAGE_PAD).child(widgets::section_title("Albums", None, t))).child(el().key("fav-albums").w_full().scroll_x().child(tiles)));
+        page = page.child(col().w_full().pb(30.0).child(el().px(PAGE_PAD).child(widgets::section_title(tr("Albums"), None, t))).child(el().key("fav-albums").w_full().scroll_x().child(tiles)));
     }
     if !fav.artists.is_empty() {
         let tiles = row().gap(TILE_GAP).px(PAGE_PAD).children(fav.artists.iter().map(|a| artist_tile(s, a, 128.0, t)));
-        page = page.child(col().w_full().pb(30.0).child(el().px(PAGE_PAD).child(widgets::section_title("Artists", None, t))).child(el().key("fav-artists").w_full().scroll_x().child(tiles)));
+        page = page.child(col().w_full().pb(30.0).child(el().px(PAGE_PAD).child(widgets::section_title(tr("Artists"), None, t))).child(el().key("fav-artists").w_full().scroll_x().child(tiles)));
     }
     if !fav.songs.is_empty() {
         let get = song_getter(|s: &App, i| s.favorites.ready().and_then(|f| f.songs.get(i)));
         page = page.child(
             col()
                 .px(PAGE_PAD)
-                .child(widgets::section_title("Songs", None, t))
+                .child(widgets::section_title(tr("Songs"), None, t))
                 .child(list_header(inner, true, t))
                 .child(song_list("fav-songs", ListRef::Favorites, fav.songs.len(), inner, t, get, true, None)),
         );
@@ -422,27 +423,27 @@ pub fn favorites(s: &App, t: &Theme, w: f32) -> El {
 pub fn search(s: &App, t: &Theme, w: f32) -> El {
     let inner = w - PAGE_PAD * 2.0;
     let q = s.search_query.clone();
-    let mut page = col().w_full().pb(40.0).child(page_header(&format!("“{q}”"), Some("Search results".into()), None, t));
+    let mut page = col().w_full().pb(40.0).child(page_header(&format!("“{q}”"), Some(tr("Search results").into()), None, t));
     let Some(found) = &s.found else {
-        return page.child(widgets::loading(t, "Searching…"));
+        return page.child(widgets::loading(t, tr("Searching…")));
     };
     if found.songs.is_empty() && found.albums.is_empty() && found.artists.is_empty() {
-        return page.child(widgets::empty(t, "No results", "Try another spelling, or fewer words."));
+        return page.child(widgets::empty(t, tr("No results"), tr("Try another spelling, or fewer words.")));
     }
     if !found.artists.is_empty() {
         let tiles = row().gap(TILE_GAP).px(PAGE_PAD).children(found.artists.iter().map(|a| artist_tile(s, a, 128.0, t)));
-        page = page.child(col().w_full().pb(30.0).child(el().px(PAGE_PAD).child(widgets::section_title("Artists", None, t))).child(el().key("found-artists").w_full().scroll_x().child(tiles)));
+        page = page.child(col().w_full().pb(30.0).child(el().px(PAGE_PAD).child(widgets::section_title(tr("Artists"), None, t))).child(el().key("found-artists").w_full().scroll_x().child(tiles)));
     }
     if !found.albums.is_empty() {
         let tiles = row().gap(TILE_GAP).px(PAGE_PAD).children(found.albums.iter().map(|a| album_tile(s, a, 168.0, t, None)));
-        page = page.child(col().w_full().pb(30.0).child(el().px(PAGE_PAD).child(widgets::section_title("Albums", None, t))).child(el().key("found-albums").w_full().scroll_x().child(tiles)));
+        page = page.child(col().w_full().pb(30.0).child(el().px(PAGE_PAD).child(widgets::section_title(tr("Albums"), None, t))).child(el().key("found-albums").w_full().scroll_x().child(tiles)));
     }
     if !found.songs.is_empty() {
         let get = song_getter(|s: &App, i| s.found.as_ref().and_then(|f| f.songs.get(i)));
         page = page.child(
             col()
                 .px(PAGE_PAD)
-                .child(widgets::section_title("Songs", None, t))
+                .child(widgets::section_title(tr("Songs"), None, t))
                 .child(song_list("found-songs", ListRef::Search, found.songs.len(), inner, t, get, true, None)),
         );
     }

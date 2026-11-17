@@ -3,6 +3,7 @@
 
 use super::App;
 use crate::config::SleepAt;
+use crate::i18n::{tr, trf};
 
 /// Seconds a timed stop fades out over.
 const FADE: f64 = 10.0;
@@ -18,13 +19,18 @@ impl App {
             self.apply_gain();
         }
         match at {
-            None => self.toast("Sleep timer off"),
+            None => self.toast(tr("Sleep timer off")),
             Some(SleepAt::Time(t)) => {
                 let min = ((t - self.clock) / 60.0).round() as u64;
-                self.toast(format!("Sleep timer: stopping in {}", if min >= 60 && min % 60 == 0 { format!("{} h", min / 60) } else { format!("{min} min") }));
+                let when = if min >= 60 && min % 60 == 0 {
+                    trf("{hours} h", &[("hours", &(min / 60))])
+                } else {
+                    trf("{minutes} min", &[("minutes", &min)])
+                };
+                self.toast(trf("Sleep timer: stopping in {when}", &[("when", &when)]));
             }
-            Some(SleepAt::EndOfSong) => self.toast("Sleep timer: stopping after this song"),
-            Some(SleepAt::EndOfAlbum) => self.toast("Sleep timer: stopping after this album"),
+            Some(SleepAt::EndOfSong) => self.toast(tr("Sleep timer: stopping after this song")),
+            Some(SleepAt::EndOfAlbum) => self.toast(tr("Sleep timer: stopping after this album")),
         }
     }
 
@@ -33,10 +39,14 @@ impl App {
         Some(match self.sleep? {
             SleepAt::Time(t) => {
                 let left = (t - self.clock).max(0.0);
-                if left < 60.0 { format!("{}s", left.ceil() as u64) } else { format!("{} min", (left / 60.0).ceil() as u64) }
+                if left < 60.0 {
+                    trf("{seconds}s", &[("seconds", &(left.ceil() as u64))])
+                } else {
+                    trf("{minutes} min", &[("minutes", &((left / 60.0).ceil() as u64))])
+                }
             }
-            SleepAt::EndOfSong => "End of song".into(),
-            SleepAt::EndOfAlbum => "End of album".into(),
+            SleepAt::EndOfSong => tr("End of song").into(),
+            SleepAt::EndOfAlbum => tr("End of album").into(),
         })
     }
 
@@ -85,6 +95,6 @@ impl App {
             self.sleep_fading = false;
             self.apply_gain();
         }
-        self.toast("Sleep timer: stopped");
+        self.toast(tr("Sleep timer: stopped"));
     }
 }

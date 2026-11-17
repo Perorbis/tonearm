@@ -2,6 +2,7 @@
 //! it, grouped by license text. `packaging/licenses.py` generates the list from the build's
 //! dependencies; a license text is laid out only when its section is opened.
 
+use crate::i18n::{tr, trf};
 use std::sync::OnceLock;
 
 use rune::{Cursor, El, col, icon, row, text};
@@ -48,12 +49,12 @@ pub fn view(s: &App, t: &Theme, w: f32) -> El {
                 .hover_group()
                 .on_press(|s: &mut App| s.go_back())
                 .child(icon(&icons::BACK, 13.0).color(t.text3))
-                .child(text("Settings").font(ty::SMALL_STRONG).color(t.text3).group_color(t.text)),
+                .child(text(tr("Settings")).font(ty::SMALL_STRONG).color(t.text3).group_color(t.text)),
         )
-        .child(text("Open-source licenses").font(ty::DISPLAY).color(t.text).mt(4.0))
+        .child(text(tr("Open-source licenses")).font(ty::DISPLAY).color(t.text).mt(4.0))
         .child(
-            text(format!(
-                "Tonearm is built on {total} open-source components. These are the ones whose licenses ask for their notice to come with the app; components under licenses that don't (such as Zlib, CC0 or the Unlicense) aren't listed."
+            text(trf(
+                "Tonearm is built on {total} open-source components. These are the ones whose licenses ask for their notice to come with the app; components under licenses that don't (such as Zlib, CC0 or the Unlicense) aren't listed.", &[("total", &total)]
             ))
             .font(ty::BODY.lh(19.0))
             .color(t.text2)
@@ -71,7 +72,7 @@ pub fn view(s: &App, t: &Theme, w: f32) -> El {
             .center_y()
             .cursor(Cursor::Pointer)
             .role("button")
-            .label(if open { "Hide license" } else { "Show license" })
+            .label(if open { tr("Hide license") } else { tr("Show license") })
             .on_press(move |s: &mut App| {
                 if !s.licenses_open.remove(&i) {
                     s.licenses_open.insert(i);
@@ -94,9 +95,9 @@ pub fn view(s: &App, t: &Theme, w: f32) -> El {
                 .collect::<Vec<_>>()
                 .join("\n\n");
             card = card
-                .child(text("NOTICES").font(ty::CAPTION).color(t.text3).mt(8.0))
+                .child(text(tr("NOTICES")).font(ty::CAPTION).color(t.text3).mt(8.0))
                 .child(text(notices).font(ty::SMALL.lh(17.0)).color(t.text2).wrap().w(inner - 36.0).selectable(true))
-                .child(text("LICENSE").font(ty::CAPTION).color(t.text3).mt(8.0))
+                .child(text(tr("LICENSE")).font(ty::CAPTION).color(t.text3).mt(8.0))
                 .child(text(g.body.clone()).font(ty::SMALL.lh(17.0)).color(t.text2).wrap().w(inner - 36.0).selectable(true));
         }
         c = c.child(card);

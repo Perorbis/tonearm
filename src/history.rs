@@ -10,6 +10,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
+use crate::i18n::{tr, trf};
 use crate::subsonic::Song;
 
 /// Plays kept; older ones go when the file is next read.
@@ -43,20 +44,18 @@ impl History {
         self.file.clone()
     }
 
-    /// Notes a play: on disk at once (off the UI thread), and in the list if it's open.
+    /// Notes a play: on disk at once, and in the list if it's open.
     pub fn record(&mut self, song: &Song, at: u64) {
         let entry = Entry { at, song: slim(song) };
         let Ok(mut line) = serde_json::to_vec(&entry) else { return };
         line.push(b'\n');
-        let file = self.file.clone();
-        let _ = std::thread::Builder::new().name("tonearm-history".into()).spawn(move || {
-            if let Some(dir) = file.parent() {
-                let _ = std::fs::create_dir_all(dir);
-            }
-            if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&file) {
-                let _ = f.write_all(&line);
-            }
-        });
+        // One short line, appended in order (a thread per play could reorder them).
+        if let Some(dir) = self.file.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&self.file) {
+            let _ = f.write_all(&line);
+        }
         if let Some(list) = &mut self.entries {
             list.push(entry);
         }
@@ -134,13 +133,20 @@ pub fn day_of(at: u64, now: u64, offset: i64) -> (i64, String) {
     let day = (at as i64 + offset).div_euclid(86_400);
     let today = (now as i64 + offset).div_euclid(86_400);
     let label = match today - day {
-        0 => "Today".to_string(),
-        1 => "Yesterday".to_string(),
-        2..=6 => ["Thursday", "Friday", "Saturday", "Sunday", "Monday", "Tuesday", "Wednesday"][day.rem_euclid(7) as usize].to_string(),
+        0 => tr("Today").to_string(),
+        1 => tr("Yesterday").to_string(),
+        2..=6 => {
+            let weekdays = [tr("Thursday"), tr("Friday"), tr("Saturday"), tr("Sunday"), tr("Monday"), tr("Tuesday"), tr("Wednesday")];
+            weekdays[day.rem_euclid(7) as usize].to_string()
+        }
         _ => {
             let (y, m, d) = civil(day);
-            let month = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"][(m - 1) as usize];
-            format!("{d} {month} {y}")
+            let months = [
+                tr("January"), tr("February"), tr("March"), tr("April"), tr("May"), tr("June"),
+                tr("July"), tr("August"), tr("September"), tr("October"), tr("November"), tr("December"),
+            ];
+            let month = months[(m - 1) as usize];
+            trf("{d} {month} {y}", &[("d", &d), ("month", &month), ("y", &y)])
         }
     };
     (day, label)
@@ -218,11 +224,13 @@ fn libc_time() -> i64 {
 
 #[cfg(windows)]
 fn windows_offset() -> i64 {
-    use windows::Win32::System::Time::{GetTimeZoneInformation, TIME_ZONE_ID_DAYLIGHT, TIME_ZONE_INFORMATION};
+    use windows::Win32::System::Time::{GetTimeZoneInformation, TIME_ZONE_INFORMATION};
+    /// What `GetTimeZoneInformation` returns while daylight saving time is on.
+    const TIME_ZONE_ID_DAYLIGHT: u32 = 2;
     let mut tz = TIME_ZONE_INFORMATION::default();
     // SAFETY: fills `tz`.
     let id = unsafe { GetTimeZoneInformation(&mut tz) };
-    let bias = tz.Bias + if id == TIME_ZONE_ID_DAYLIGHT.0 { tz.DaylightBias } else { tz.StandardBias };
+    let bias = tz.Bias + if id == TIME_ZONE_ID_DAYLIGHT { tz.DaylightBias } else { tz.StandardBias };
     -(bias as i64) * 60
 }
 
@@ -249,7 +257,6 @@ mod tests {
         let song = Song { id: "s1".into(), title: "One".into(), ..Default::default() };
         h.record(&song, 10);
         h.record(&song, 20);
-        std::thread::sleep(std::time::Duration::from_millis(200));
         let back = read(&h.file());
         assert_eq!(back.len(), 2);
         assert_eq!(back[1].at, 20);

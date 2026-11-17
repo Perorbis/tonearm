@@ -92,45 +92,45 @@ pub fn column_width(page_w: f32) -> f32 {
 pub fn view(s: &App, t: &Theme, w: f32) -> El {
     let inner = column_width(w);
     let st = &s.player.status;
-    let mut c = col().w(inner).child(text("Settings").font(ty::DISPLAY).color(t.text).mt(8.0));
+    let mut c = col().w(inner).child(text(tr("Settings")).font(ty::DISPLAY).color(t.text).mt(8.0));
 
-    c = c.child(section("SERVERS", t));
+    c = c.child(section(tr("SERVERS"), t));
     for a in &s.settings.accounts {
         let current = a.server == s.settings.server && a.user == s.settings.user;
         let detail = if current {
-            if s.server_name.is_empty() { "In use".to_string() } else { format!("In use · {}", s.server_name) }
+            if s.server_name.is_empty() { tr("In use").to_string() } else { trf("In use · {server}", &[("server", &s.server_name)]) }
         } else if a.name.is_empty() {
-            "Signed in".to_string()
+            tr("Signed in").to_string()
         } else {
             a.name.clone()
         };
         let (sv, us) = (a.server.clone(), a.user.clone());
         let control = if current {
-            widgets::pill("sign-out", "Sign out", None, false, t).on_press(|s: &mut App| s.sign_out())
+            widgets::pill("sign-out", tr("Sign out"), None, false, t).on_press(|s: &mut App| s.sign_out())
         } else {
-            widgets::pill(&format!("switch-{}", a.tag()), "Switch", None, false, t).on_press(move |s: &mut App| s.switch_account(&sv, &us))
+            widgets::pill(&format!("switch-{}", a.tag()), tr("Switch"), None, false, t).on_press(move |s: &mut App| s.switch_account(&sv, &us))
         };
         c = c.child(setting(&a.label(), &detail, control, t));
     }
     c = c.child(setting(
-        "Another server",
-        "Sign in to more Navidrome servers and switch between them; each keeps its own queue on the server.",
-        widgets::pill("add-server", "Add server", None, false, t).on_press(|s: &mut App| s.add_account()),
+        tr("Another server"),
+        tr("Sign in to more Navidrome servers and switch between them; each keeps its own queue on the server."),
+        widgets::pill("add-server", tr("Add server"), None, false, t).on_press(|s: &mut App| s.add_account()),
         t,
     ));
 
-    c = c.child(section("PLAYBACK", t));
+    c = c.child(section(tr("PLAYBACK"), t));
     // Menu ids can't be empty: the system default gets one no device name has.
     const DEFAULT_DEVICE: &str = "@system-default";
-    let mut devices: Vec<(String, String)> = vec![(DEFAULT_DEVICE.into(), "System default".into())];
+    let mut devices: Vec<(String, String)> = vec![(DEFAULT_DEVICE.into(), tr("System default").into())];
     devices.extend(s.devices.iter().filter(|d| !d.is_empty()).map(|d| (d.clone(), d.clone())));
     let current_device = s.settings.device.clone().unwrap_or_else(|| DEFAULT_DEVICE.into());
     c = c.child(setting(
-        "Output device",
-        &if st.output_rate > 0 { format!("Now: {} at {} kHz", st.device, st.output_rate as f32 / 1000.0) } else { "Where sound plays.".to_string() },
+        tr("Output device"),
+        &if st.output_rate > 0 { trf("Now: {device} at {rate} kHz", &[("device", &st.device), ("rate", &(st.output_rate as f32 / 1000.0))]) } else { tr("Where sound plays.").to_string() },
         row()
             .gap(8.0)
-            .child(widgets::icon_button("devices-refresh", &super::icons::REFRESH, 14.0, t.text2, t, "Refresh devices").on_press(|s: &mut App| s.devices = crate::audio::output::devices()))
+            .child(widgets::icon_button("devices-refresh", &super::icons::REFRESH, 14.0, t.text2, t, tr("Refresh devices")).on_press(|s: &mut App| s.devices = crate::audio::output::devices()))
             .child(picker("device-picker", &current_device, t, devices, |s, id| {
                 s.settings.device = (id != DEFAULT_DEVICE).then(|| id.to_string());
                 s.engine.set_device(s.settings.device.clone());
@@ -139,30 +139,28 @@ pub fn view(s: &App, t: &Theme, w: f32) -> El {
         t,
     ));
     let tc = s.settings.transcode;
-    let mut qualities: Vec<(String, String)> = vec![("original".into(), "Original".into())];
+    let mut qualities: Vec<(String, String)> = vec![("original".into(), tr("Original").into())];
     qualities.extend(Transcode::CHOICES.iter().map(|t| (t.id(), t.label())));
     c = c.child(setting(
-        "Streaming quality",
+        tr("Streaming quality"),
         &match tc {
-            None => "Original plays every file as it is on the server, bit for bit. Pick a transcode to use less data on mobile internet or a slow connection.".to_string(),
-            Some(tc) => format!(
-                "The server converts songs to {} as they stream: about {} MB an hour instead of up to 300 MB for lossless files. Applies from the next song; needs the server's {} transcoding (Navidrome has it by default).",
-                tc.label(),
-                tc.mb_per_hour(),
-                tc.format.label()
+            None => tr("Original plays every file as it is on the server, bit for bit. Pick a transcode to use less data on mobile internet or a slow connection.").to_string(),
+            Some(tc) => trf(
+                "The server converts songs to {format} as they stream: about {mb} MB an hour instead of up to 300 MB for lossless files. Applies from the next song; needs the server's {server} transcoding (Navidrome has it by default).",
+                &[("format", &tc.label()), ("mb", &tc.mb_per_hour()), ("server", &tc.format.label())],
             ),
         },
         picker("quality-picker", &tc.map_or("original".to_string(), |t| t.id()), t, qualities, |s, id| s.set_transcode(Transcode::from_id(id))),
         t,
     ));
     let metered = s.settings.metered;
-    let mut mq: Vec<(String, String)> = vec![("same".into(), "Same as above".into())];
+    let mut mq: Vec<(String, String)> = vec![("same".into(), tr("Same as above").into())];
     mq.extend(Transcode::CHOICES.iter().map(|t| (t.id(), t.label())));
     c = c.child(setting(
-        "On mobile internet",
-        &format!(
-            "Used automatically on a metered connection: a phone's hotspot, mobile data, or a network marked metered. {}",
-            if s.metered { "You're on one now." } else { "You're not on one now." }
+        tr("On mobile internet"),
+        &trf(
+            "Used automatically on a metered connection: a phone's hotspot, mobile data, or a network marked metered. {status}",
+            &[("status", &if s.metered { tr("You're on one now.") } else { tr("You're not on one now.") })],
         ),
         picker("metered-picker", &metered.map_or("same".to_string(), |t| t.id()), t, mq, |s, id| {
             s.settings.metered = Transcode::from_id(id);
@@ -175,9 +173,9 @@ pub fn view(s: &App, t: &Theme, w: f32) -> El {
     ));
     let xf = s.settings.crossfade;
     c = c.child(setting(
-        "Crossfade",
-        "Overlaps the end of a song with the start of the next. Never within an album, so live records and mixes stay gapless.",
-        picker("crossfade-picker", &xf.to_string(), t, CROSSFADES.iter().map(|n| (n.to_string(), if *n == 0 { "Off".to_string() } else { format!("{n} seconds") })).collect(), |s, id| {
+        tr("Crossfade"),
+        tr("Overlaps the end of a song with the start of the next. Never within an album, so live records and mixes stay gapless."),
+        picker("crossfade-picker", &xf.to_string(), t, CROSSFADES.iter().map(|n| (n.to_string(), if *n == 0 { tr("Off").to_string() } else { trf("{n} seconds", &[("n", &n)]) })).collect(), |s, id| {
             if let Ok(n) = id.parse::<u32>() {
                 s.settings.crossfade = n;
                 s.engine.set_crossfade(n as f64);
@@ -189,16 +187,16 @@ pub fn view(s: &App, t: &Theme, w: f32) -> El {
     ));
     let eq = &s.settings.eq;
     c = c.child(setting(
-        "Headphone EQ",
-        &if eq.active() { format!("On: {}", if eq.name.is_empty() { "custom" } else { &eq.name }) } else if eq.filters.is_empty() { "Correct your headphones' sound with AutoEq's measurements.".to_string() } else { format!("Off ({})", eq.name) },
-        widgets::pill("open-eq", "Open EQ", None, false, t).on_press(|s: &mut App| s.open_eq()),
+        tr("Headphone EQ"),
+        &if eq.active() { trf("On: {name}", &[("name", &if eq.name.is_empty() { tr("custom") } else { &eq.name })]) } else if eq.filters.is_empty() { tr("Correct your headphones' sound with AutoEq's measurements.").to_string() } else { trf("Off ({name})", &[("name", &eq.name)]) },
+        widgets::pill("open-eq", tr("Open EQ"), None, false, t).on_press(|s: &mut App| s.open_eq()),
         t,
     ));
     if cfg!(target_os = "windows") {
         let ex = s.settings.exclusive;
         c = c.child(setting(
-            "Exclusive mode",
-            "Takes the output device for Tonearm alone and opens it at each song's sample rate, past the Windows mixer: bit-perfect, but other apps can't play sound meanwhile. Falls back to shared mode when the device refuses.",
+            tr("Exclusive mode"),
+            tr("Takes the output device for Tonearm alone and opens it at each song's sample rate, past the Windows mixer: bit-perfect, but other apps can't play sound meanwhile. Falls back to shared mode when the device refuses."),
             switch("exclusive", ex, t).on_press(|s: &mut App| {
                 s.settings.exclusive = !s.settings.exclusive;
                 s.engine.set_exclusive(s.settings.exclusive);
@@ -209,11 +207,11 @@ pub fn view(s: &App, t: &Theme, w: f32) -> El {
     }
     let match_rate = s.settings.match_rate;
     c = c.child(setting(
-        "Match the device to each song's sample rate",
+        tr("Match the device to each song's sample rate"),
         if cfg!(target_os = "macos") {
-            "Switches your output to 44.1, 48, 96 or 192 kHz as songs change, so nothing is resampled. Off: one rate, resampled in high quality."
+            tr("Switches your output to 44.1, 48, 96 or 192 kHz as songs change, so nothing is resampled. Off: one rate, resampled in high quality.")
         } else {
-            "Opens the device at the song's rate when it accepts it. Windows usually mixes at one rate set in Sound settings; Tonearm resamples to it in high quality."
+            tr("Opens the device at the song's rate when it accepts it. Windows usually mixes at one rate set in Sound settings; Tonearm resamples to it in high quality.")
         },
         switch("match-rate", match_rate, t).on_press(|s: &mut App| {
             s.settings.match_rate = !s.settings.match_rate;
@@ -229,8 +227,8 @@ pub fn view(s: &App, t: &Theme, w: f32) -> El {
     };
     c = c.child(setting(
         "ReplayGain",
-        "Evens out loudness using the tags in your files. Off keeps every sample as it is in the file.",
-        picker("rg-picker", rg, t, vec![("off".into(), "Off".into()), ("track".into(), "Track".into()), ("album".into(), "Album".into())], |s, id| {
+        tr("Evens out loudness using the tags in your files. Off keeps every sample as it is in the file."),
+        picker("rg-picker", rg, t, vec![("off".into(), tr("Off").into()), ("track".into(), tr("Track").into()), ("album".into(), tr("Album").into())], |s, id| {
             s.settings.replay_gain = match id {
                 "track" => ReplayGainMode::Track,
                 "album" => ReplayGainMode::Album,
@@ -242,8 +240,8 @@ pub fn view(s: &App, t: &Theme, w: f32) -> El {
     ));
     let scrobble = s.settings.scrobble;
     c = c.child(setting(
-        "Scrobble plays",
-        "Tells the server what you listen to, for play counts, Most played and Last.fm.",
+        tr("Scrobble plays"),
+        tr("Tells the server what you listen to, for play counts, Most played and Last.fm."),
         switch("scrobble", scrobble, t).on_press(|s: &mut App| {
             s.settings.scrobble = !s.settings.scrobble;
             s.save_settings();
@@ -252,8 +250,8 @@ pub fn view(s: &App, t: &Theme, w: f32) -> El {
     ));
     let sync = s.settings.sync_queue;
     c = c.child(setting(
-        "Sync the queue with the server",
-        "Saves your queue and position, so you can pick up where you left off on another device.",
+        tr("Sync the queue with the server"),
+        tr("Saves your queue and position, so you can pick up where you left off on another device."),
         switch("sync-queue", sync, t).on_press(|s: &mut App| {
             s.settings.sync_queue = !s.settings.sync_queue;
             s.save_settings();
@@ -261,16 +259,16 @@ pub fn view(s: &App, t: &Theme, w: f32) -> El {
         t,
     ));
 
-    c = c.child(section("APPEARANCE", t));
+    c = c.child(section(tr("APPEARANCE"), t));
     let theme = match s.settings.theme {
         ThemePref::System => "system",
         ThemePref::Dark => "dark",
         ThemePref::Light => "light",
     };
     c = c.child(setting(
-        "Theme",
-        "Follow the system, or always dark or light.",
-        picker("theme-picker", theme, t, vec![("system".into(), "System".into()), ("dark".into(), "Dark".into()), ("light".into(), "Light".into())], |s, id| {
+        tr("Theme"),
+        tr("Follow the system, or always dark or light."),
+        picker("theme-picker", theme, t, vec![("system".into(), tr("System").into()), ("dark".into(), tr("Dark").into()), ("light".into(), tr("Light").into())], |s, id| {
             s.settings.theme = match id {
                 "dark" => ThemePref::Dark,
                 "light" => ThemePref::Light,
@@ -295,8 +293,8 @@ pub fn view(s: &App, t: &Theme, w: f32) -> El {
     ));
     let tint = s.settings.accent_from_art;
     c = c.child(setting(
-        "Colour from the artwork",
-        "Tints buttons and highlights with the colours of the cover that plays.",
+        tr("Colour from the artwork"),
+        tr("Tints buttons and highlights with the colours of the cover that plays."),
         switch("accent-art", tint, t).on_press(|s: &mut App| {
             s.settings.accent_from_art = !s.settings.accent_from_art;
             s.save_settings();
@@ -304,11 +302,11 @@ pub fn view(s: &App, t: &Theme, w: f32) -> El {
         t,
     ));
 
-    c = c.child(section("LIBRARY", t));
+    c = c.child(section(tr("LIBRARY"), t));
     c = c.child(setting(
-        "Scan the library",
-        &s.scan.clone().unwrap_or_else(|| "Asks the server to look for new and changed files. Needs an admin account.".into()),
-        widgets::pill("scan", if s.scan.is_some() { "Scanning…" } else { "Scan now" }, None, false, t).on_press(|s: &mut App| {
+        tr("Scan the library"),
+        &s.scan.clone().unwrap_or_else(|| tr("Asks the server to look for new and changed files. Needs an admin account.").into()),
+        widgets::pill("scan", if s.scan.is_some() { tr("Scanning…") } else { tr("Scan now") }, None, false, t).on_press(|s: &mut App| {
             if s.scan.is_none() {
                 s.start_scan();
             }
@@ -318,22 +316,24 @@ pub fn view(s: &App, t: &Theme, w: f32) -> El {
 
     let hist = s.settings.history;
     c = c.child(setting(
-        "Listening history",
-        "Keeps what you play, and when, on this computer for the History page. Nothing leaves it.",
+        tr("Listening history"),
+        tr("Keeps what you play, and when, on this computer for the History page. Nothing leaves it."),
         switch("history-on", hist, t).on_press(move |s: &mut App| s.set_history_enabled(!hist)),
         t,
     ));
 
-    c = c.child(section("DOWNLOADS", t));
+    c = c.child(section(tr("DOWNLOADS"), t));
     let oq = s.settings.offline_quality;
-    let mut oqs: Vec<(String, String)> = vec![("original".into(), "Original files".into())];
+    let mut oqs: Vec<(String, String)> = vec![("original".into(), tr("Original files").into())];
     oqs.extend(Transcode::CHOICES.iter().map(|t| (t.id(), t.label())));
     c = c.child(setting(
-        "Download quality",
-        &format!(
-            "What albums and playlists you download are kept as. {} on disk now, in {}.",
-            fmt_bytes(s.offline.bytes()),
-            if s.offline.is_empty() { "no downloads".to_string() } else { format!("{} albums and {} playlists", s.offline.index.albums.len(), s.offline.index.playlists.len()) }
+        tr("Download quality"),
+        &trf(
+            "What albums and playlists you download are kept as. {size} on disk now, in {kept}.",
+            &[
+                ("size", &fmt_bytes(s.offline.bytes())),
+                ("kept", &if s.offline.is_empty() { tr("no downloads").to_string() } else { trf("{albums} albums and {playlists} playlists", &[("albums", &s.offline.index.albums.len()), ("playlists", &s.offline.index.playlists.len())]) }),
+            ],
         ),
         picker("offline-quality", &oq.map_or("original".to_string(), |t| t.id()), t, oqs, |s, id| {
             s.settings.offline_quality = Transcode::from_id(id);
@@ -342,15 +342,15 @@ pub fn view(s: &App, t: &Theme, w: f32) -> El {
         t,
     ));
 
-    c = c.child(section("MEMORY", t));
+    c = c.child(section(tr("MEMORY"), t));
     let budget = s.settings.art_memory_mb;
     let mut budgets: Vec<(String, String)> = ART_BUDGETS_MB.iter().map(|mb| (mb.to_string(), fmt_mb(*mb))).collect();
     if !ART_BUDGETS_MB.contains(&budget) {
         budgets.push((budget.to_string(), fmt_mb(budget)));
     }
     c = c.child(setting(
-        "Cover art in memory",
-        &format!("Decoded covers kept for quick drawing: {} of {} used, {} covers.", fmt_bytes(s.art.memory_bytes() as u64), fmt_mb(budget), s.art.entry_count()),
+        tr("Cover art in memory"),
+        &trf("Decoded covers kept for quick drawing: {used} of {budget} used, {count} covers.", &[("used", &fmt_bytes(s.art.memory_bytes() as u64)), ("budget", &fmt_mb(budget)), ("count", &s.art.entry_count())]),
         picker("art-budget", &budget.to_string(), t, budgets, |s, id| {
             if let Ok(mb) = id.parse::<u32>() {
                 s.settings.art_memory_mb = mb;
@@ -362,11 +362,11 @@ pub fn view(s: &App, t: &Theme, w: f32) -> El {
     ));
     let mem = s.settings.stream_memory;
     c = c.child(setting(
-        "Stream songs into memory",
+        tr("Stream songs into memory"),
         &if mem {
-            format!("The playing song and the ones downloading ahead stay in memory, never on disk. Now: {}.", fmt_bytes(crate::audio::source::memory_bytes()))
+            trf("The playing song and the ones downloading ahead stay in memory, never on disk. Now: {memory}.", &[("memory", &fmt_bytes(crate::audio::source::memory_bytes()))])
         } else {
-            "Off: songs stream into temporary files on disk, so even a 200 MB hi-res file costs almost no memory.".to_string()
+            tr("Off: songs stream into temporary files on disk, so even a 200 MB hi-res file costs almost no memory.").to_string()
         },
         switch("stream-memory", mem, t).on_press(|s: &mut App| {
             s.settings.stream_memory = !s.settings.stream_memory;
@@ -377,13 +377,13 @@ pub fn view(s: &App, t: &Theme, w: f32) -> El {
     ));
     let ahead = s.settings.prefetch;
     let mut counts: Vec<(String, String)> =
-        PREFETCH_COUNTS.iter().map(|n| (n.to_string(), if *n == 1 { "Next song".to_string() } else { format!("Next {n} songs") })).collect();
+        PREFETCH_COUNTS.iter().map(|n| (n.to_string(), if *n == 1 { tr("Next song").to_string() } else { trf("Next {n} songs", &[("n", &n)]) })).collect();
     if !PREFETCH_COUNTS.contains(&ahead) {
-        counts.push((ahead.to_string(), format!("Next {ahead} songs")));
+        counts.push((ahead.to_string(), trf("Next {n} songs", &[("n", &ahead)])));
     }
     c = c.child(setting(
-        "Download ahead",
-        "Once a song has downloaded, the songs after it download too, one at a time, so they start at once and play gaplessly.",
+        tr("Download ahead"),
+        tr("Once a song has downloaded, the songs after it download too, one at a time, so they start at once and play gaplessly."),
         picker("prefetch", &ahead.to_string(), t, counts, |s, id| {
             if let Ok(n) = id.parse::<u32>() {
                 s.settings.prefetch = n.clamp(1, 50);
@@ -393,12 +393,12 @@ pub fn view(s: &App, t: &Theme, w: f32) -> El {
         }),
         t,
     ));
-    c = c.child(row().w_full().justify_between().center_y().child(section("KEYBOARD SHORTCUTS", t)).child(if s.settings.shortcuts.is_empty() {
+    c = c.child(row().w_full().justify_between().center_y().child(section(tr("KEYBOARD SHORTCUTS"), t)).child(if s.settings.shortcuts.is_empty() {
         el()
     } else {
-        widgets::link("shortcuts-reset", "Reset to defaults", t).mt(24.0).on_press(|s: &mut App| s.reset_shortcuts())
+        widgets::link("shortcuts-reset", tr("Reset to defaults"), t).mt(24.0).on_press(|s: &mut App| s.reset_shortcuts())
     }));
-    c = c.child(text("Click a shortcut, then press the keys you want. Backspace removes it, Escape keeps it.").font(ty::SMALL.lh(17.0)).color(t.text3).wrap().w(inner).mb(4.0));
+    c = c.child(text(tr("Click a shortcut, then press the keys you want. Backspace removes it, Escape keeps it.")).font(ty::SMALL.lh(17.0)).color(t.text3).wrap().w(inner).mb(4.0));
     for sc in crate::app::shortcuts::SHORTCUTS {
         let recording = s.recording_shortcut == Some(sc.id);
         let label = s.shortcut_label(sc.id);
@@ -416,17 +416,17 @@ pub fn view(s: &App, t: &Theme, w: f32) -> El {
             .hover(t.hover)
             .cursor(Cursor::Pointer)
             .role("button")
-            .label(format!("{}: {}", sc.label, if label.is_empty() { "not set" } else { &label }))
+            .label(format!("{}: {}", tr(sc.label), if label.is_empty() { tr("not set") } else { &label }))
             .on_press(move |s: &mut App| s.recording_shortcut = if s.recording_shortcut == Some(id) { None } else { Some(id) })
-            .child(text(if recording { "Press keys…".to_string() } else if label.is_empty() { "Not set".to_string() } else { label }).font(ty::SMALL_STRONG).color(if recording { t.accent } else { t.text2 }));
-        c = c.child(row().w_full().py(7.0).gap(24.0).center_y().border_sides([0.0, 0.0, 1.0, 0.0], t.line).child(text(sc.label).font(ty::BODY).color(t.text).grow(1.0).min_w(0.0)).child(cap));
+            .child(text(if recording { tr("Press keys…").to_string() } else if label.is_empty() { tr("Not set").to_string() } else { label }).font(ty::SMALL_STRONG).color(if recording { t.accent } else { t.text2 }));
+        c = c.child(row().w_full().py(7.0).gap(24.0).center_y().border_sides([0.0, 0.0, 1.0, 0.0], t.line).child(text(tr(sc.label)).font(ty::BODY).color(t.text).grow(1.0).min_w(0.0)).child(cap));
     }
 
-    c = c.child(section("ABOUT", t));
+    c = c.child(section(tr("ABOUT"), t));
     c = c.child(setting(
         &format!("Tonearm {}", env!("CARGO_PKG_VERSION")),
-        "The open-source software Tonearm is built on, and the notices its licenses ask to show.",
-        widgets::pill("licenses", "Open-source licenses", None, false, t).on_press(|s: &mut App| s.navigate(crate::app::Route::Licenses)),
+        tr("The open-source software Tonearm is built on, and the notices its licenses ask to show."),
+        widgets::pill("licenses", tr("Open-source licenses"), None, false, t).on_press(|s: &mut App| s.navigate(crate::app::Route::Licenses)),
         t,
     ));
 

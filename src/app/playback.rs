@@ -3,6 +3,7 @@
 use super::App;
 use crate::audio::{Event, TrackRequest};
 use crate::config::ReplayGainMode;
+use crate::i18n::{tr, trf};
 use crate::media::NowPlaying;
 use crate::queue::Repeat;
 use crate::subsonic::{Client, Song};
@@ -74,10 +75,10 @@ impl App {
         if before != now && self.client.is_some() {
             self.preload_next();
             self.toast(match (metered, now) {
-                (true, Some(tc)) => format!("Mobile internet: streaming {} to save data", tc.label()),
-                (false, None) => "Back on an unmetered connection: streaming originals".to_string(),
-                (_, Some(tc)) => format!("Streaming {}", tc.label()),
-                (_, None) => "Streaming originals".to_string(),
+                (true, Some(tc)) => trf("Mobile internet: streaming {format} to save data", &[("format", &tc.label())]),
+                (false, None) => tr("Back on an unmetered connection: streaming originals").to_string(),
+                (_, Some(tc)) => trf("Streaming {format}", &[("format", &tc.label())]),
+                (_, None) => tr("Streaming originals").to_string(),
             });
         }
     }
@@ -164,7 +165,7 @@ impl App {
         } else {
             self.preload_next();
         }
-        self.toast(if n == 1 { "Added to the front of the queue".to_string() } else { format!("Added {n} songs to the front of the queue") });
+        self.toast(if n == 1 { tr("Added to the front of the queue").to_string() } else { trf("Added {n} songs to the front of the queue", &[("n", &n)]) });
         self.queue_changed();
     }
 
@@ -177,7 +178,7 @@ impl App {
         } else {
             self.preload_next();
         }
-        self.toast(if n == 1 { "Added to the end of the queue".to_string() } else { format!("Added {n} songs to the end of the queue") });
+        self.toast(if n == 1 { tr("Added to the end of the queue").to_string() } else { trf("Added {n} songs to the end of the queue", &[("n", &n)]) });
         self.queue_changed();
     }
 
@@ -428,23 +429,23 @@ impl App {
     /// Plays songs like `seed`: the server's similar songs, else the artist's and the genre's.
     pub fn start_radio(&mut self, seed: Song) {
         let title = seed.title.clone();
-        self.toast(format!("Starting radio from {title}"));
+        self.toast(trf("Starting radio from {title}", &[("title", &title)]));
         let s0 = seed.clone();
         self.fetch(move |c| radio_songs(c, &s0, 60), move |s, r| match r {
             Ok(mut songs) => {
                 songs.retain(|x| x.id != seed.id);
                 songs.insert(0, seed.clone());
-                s.play_songs(songs, 0, format!("Radio · {title}"), false);
+                s.play_songs(songs, 0, trf("Radio · {title}", &[("title", &title)]), false);
                 s.queue.radio_seed = Some(seed);
             }
-            Err(e) => s.toast(format!("Couldn't start the radio: {e}")),
+            Err(e) => s.toast(trf("Couldn't start the radio: {e}", &[("e", &e)])),
         });
     }
 
     /// Radio from an artist: their top songs mixed with similar ones.
     pub fn artist_radio(&mut self, artist_id: &str, name: &str) {
         let (id, name) = (artist_id.to_string(), name.to_string());
-        let label = format!("Radio · {name}");
+        let label = trf("Radio · {name}", &[("name", &name)]);
         self.fetch(
             move |c| {
                 let mut songs = c.similar_songs(&id, 60).unwrap_or_default();
@@ -464,8 +465,8 @@ impl App {
                     s.play_songs(songs, 0, label, true);
                     s.queue.radio_seed = Some(seed);
                 }
-                Ok(_) => s.toast("Nothing found for this radio"),
-                Err(e) => s.toast(format!("Couldn't start the radio: {e}")),
+                Ok(_) => s.toast(tr("Nothing found for this radio")),
+                Err(e) => s.toast(trf("Couldn't start the radio: {e}", &[("e", &e)])),
             },
         );
     }
@@ -531,7 +532,7 @@ impl App {
                 }
                 if let (Some(item), true) = (self.queue.current_item().cloned(), self.settings.scrobble) {
                     let id = item.song.id.clone();
-                    self.fire("Now playing", move |c| c.scrobble(&id, false, None));
+                    self.fire(tr("Now playing"), move |c| c.scrobble(&id, false, None));
                 }
                 self.update_media();
                 if sleep_check {
@@ -571,7 +572,7 @@ impl App {
                     if let Some(item) = self.queue.current_item() {
                         let id = item.song.id.clone();
                         let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
-                        self.fire("Scrobble", move |c| c.scrobble(&id, true, Some(at)));
+                        self.fire(tr("Scrobble"), move |c| c.scrobble(&id, true, Some(at)));
                     }
                 }
                 if !self.player.recorded && self.settings.history && position >= scrobble_after(dur) {
@@ -610,11 +611,23 @@ impl App {
                 if !self.player.plays.contains_key(&token) {
                     return;
                 }
+                // The AirPlay speaker refused (pairing, a password, busy) or went away: back to
+                // this computer, where the song was, rather than failing song after song.
+                if message.starts_with("AirPlay:") && self.cast.as_ref().is_some_and(|c| c.remote.is_none()) {
+                    let name = self.cast_name().unwrap_or_default().to_string();
+                    let reason = message.trim_start_matches("AirPlay:").trim().to_string();
+                    self.toast(trf("Couldn't play on {name}: {reason}", &[("name", &name), ("reason", &reason)]));
+                    self.player.loading = false;
+                    let at = self.player.position;
+                    self.stop_cast(false);
+                    self.play_current(at, false);
+                    return;
+                }
                 let title = self.queue.current_item().map(|i| i.song.title.clone()).unwrap_or_default();
                 self.player.loading = false;
                 self.player.status.error = Some(message.clone());
                 self.player.status.token = None;
-                self.toast(format!("Couldn't play {title}: {message}"));
+                self.toast(trf("Couldn't play {title}: {message}", &[("title", &title), ("message", &message)]));
                 self.player.failures += 1;
                 // Move on, unless song after song fails (the server is gone).
                 if self.player.failures < 3 && self.queue.skip_index().is_some_and(|i| Some(i) != self.queue.current) {
@@ -771,9 +784,9 @@ pub fn fmt_time(secs: f64) -> String {
 impl Repeat {
     pub fn label(self) -> &'static str {
         match self {
-            Repeat::Off => "Repeat off",
-            Repeat::All => "Repeat all",
-            Repeat::One => "Repeat one",
+            Repeat::Off => tr("Repeat off"),
+            Repeat::All => tr("Repeat all"),
+            Repeat::One => tr("Repeat one"),
         }
     }
 }

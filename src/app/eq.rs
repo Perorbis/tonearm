@@ -5,6 +5,7 @@ use rune::TextEdit;
 
 use super::{App, Load};
 use crate::config::EqSettings;
+use crate::i18n::{tr, trf};
 
 const AUTOEQ: &str = "https://raw.githubusercontent.com/jaakkopasanen/AutoEq/master/results";
 
@@ -62,7 +63,7 @@ impl App {
                     if let Some(b) = &mut s.eq_browser {
                         b.index = match r {
                             Ok(v) if !v.is_empty() => Load::Ready(v),
-                            Ok(_) => Load::Failed("AutoEq's list came back empty".into()),
+                            Ok(_) => Load::Failed(tr("AutoEq's list came back empty").into()),
                             Err(e) => Load::Failed(e),
                         };
                     }
@@ -99,7 +100,7 @@ impl App {
         let file = p.path.rsplit('/').next().unwrap_or_default().to_string();
         let url = format!("{AUTOEQ}/{}/{file}%20ParametricEQ.txt", p.path);
         let name = p.name.clone();
-        self.toast(format!("Loading the EQ for {name}…"));
+        self.toast(trf("Loading the EQ for {name}…", &[("name", &name)]));
         let bus = self.bus.clone();
         std::thread::spawn(move || {
             let agent = crate::subsonic::agent(std::time::Duration::from_secs(30));
@@ -112,9 +113,9 @@ impl App {
             bus.send(Box::new(move |s: &mut App| match r.ok().and_then(|t| crate::audio::eq::parse_parametric(&t, &name)) {
                 Some(eq) => {
                     s.set_eq(eq);
-                    s.toast(format!("Headphone EQ: {name}"));
+                    s.toast(trf("Headphone EQ: {name}", &[("name", &name)]));
                 }
-                None => s.toast(format!("Couldn't load the EQ for {name}")),
+                None => s.toast(trf("Couldn't load the EQ for {name}", &[("name", &name)])),
             }));
         });
     }
@@ -125,9 +126,9 @@ impl App {
         match std::fs::read_to_string(path).ok().and_then(|t| crate::audio::eq::parse_parametric(&t, &name)) {
             Some(eq) => {
                 self.set_eq(eq);
-                self.toast(format!("Headphone EQ: {name}"));
+                self.toast(trf("Headphone EQ: {name}", &[("name", &name)]));
             }
-            None => self.toast("That file has no parametric EQ in it (AutoEq's ParametricEQ.txt format)"),
+            None => self.toast(tr("That file has no parametric EQ in it (AutoEq's ParametricEQ.txt format)")),
         }
     }
 }

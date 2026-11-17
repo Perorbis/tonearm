@@ -19,6 +19,7 @@ use rune::{Color, Cursor, Cx, El, Key, KeyEvent, PointerPress, ScrollSpec, Trans
 
 use crate::app::{App, Load, Route, Screen};
 use crate::config::ThemePref;
+use crate::i18n::{tr, trf};
 use theme::{COMPACT_W, MIN_PAGE_W, PAGE_PAD, PLAYER_H, QUEUE_W, RAIL_W, SIDEBAR_W, TOPBAR_H, Theme, ty};
 
 pub fn view(s: &App, cx: &mut Cx<App>) -> El {
@@ -52,7 +53,7 @@ fn wordmark(t: &Theme, size: f32) -> El {
 }
 
 fn connecting(t: &Theme) -> El {
-    col().key("connecting").w_full().h_full().fill(t.bg).center().gap(18.0).window_drag().child(wordmark(t, 40.0)).child(widgets::loading(t, "Connecting to your server…"))
+    col().key("connecting").w_full().h_full().fill(t.bg).center().gap(18.0).window_drag().child(wordmark(t, 40.0)).child(widgets::loading(t, tr("Connecting to your server…")))
 }
 
 fn field(key: &str, label: &str, edit: &rune::TextEdit, placeholder: &str, t: &Theme, access: fn(&mut App) -> &mut rune::TextEdit) -> El {
@@ -86,10 +87,10 @@ fn login(s: &App, t: &Theme) -> El {
         .border(1.0, t.line)
         .shadow(24.0, 60.0, t.shadow)
         .child(wordmark(t, 34.0).mb(4.0))
-        .child(text("Sign in to your Navidrome server to play your library in its original quality.").font(ty::BODY.lh(19.0)).color(t.text2).wrap().w_full())
-        .child(field("server", "Server", &f.server, "music.example.com", t, |s| &mut s.login.server))
-        .child(field("user", "Username", &f.user, "you", t, |s| &mut s.login.user))
-        .child(field("password", "Password", &f.password, "••••••••", t, |s| &mut s.login.password));
+        .child(text(tr("Sign in to your Navidrome server to play your library in its original quality.")).font(ty::BODY.lh(19.0)).color(t.text2).wrap().w_full())
+        .child(field("server", tr("Server"), &f.server, "music.example.com", t, |s| &mut s.login.server))
+        .child(field("user", tr("Username"), &f.user, tr("you"), t, |s| &mut s.login.user))
+        .child(field("password", tr("Password"), &f.password, "••••••••", t, |s| &mut s.login.password));
     if let Some(e) = &f.error {
         card = card.child(text(e.clone()).key("login-error").font(ty::SMALL).color(t.danger).wrap().w_full());
     }
@@ -103,19 +104,19 @@ fn login(s: &App, t: &Theme) -> El {
         .hover(Color::WHITE.alpha(0.12))
         .cursor(Cursor::Pointer)
         .role("button")
-        .label("Sign in")
+        .label(tr("Sign in"))
         .focusable(true)
         .on_press(|s: &mut App| s.sign_in())
-        .child(text(if f.busy { "Connecting…" } else { "Sign in" }).font(ty::BODY_STRONG).color(t.on_accent));
+        .child(text(if f.busy { tr("Connecting…") } else { tr("Sign in") }).font(ty::BODY_STRONG).color(t.on_accent));
     card = card.child(button.mt(4.0));
     if f.adding {
         card = card.child(
-            row().key("cancel-add").w_full().h(36.0).center().radius(10.0).fill(t.field).hover(t.hover).cursor(Cursor::Pointer).role("button").label("Cancel")
+            row().key("cancel-add").w_full().h(36.0).center().radius(10.0).fill(t.field).hover(t.hover).cursor(Cursor::Pointer).role("button").label(tr("Cancel"))
                 .on_press(|s: &mut App| s.cancel_add_account())
-                .child(text("Cancel").font(ty::BODY_STRONG).color(t.text)),
+                .child(text(tr("Cancel")).font(ty::BODY_STRONG).color(t.text)),
         );
     }
-    card = card.child(text("Your password isn't stored: only a salted token, in the system keychain.").font(ty::SMALL).color(t.text3).wrap().w_full());
+    card = card.child(text(tr("Your password isn't stored: only a salted token, in the system keychain.")).font(ty::SMALL).color(t.text3).wrap().w_full());
     col().w_full().h_full().center().window_drag().radial_gradient([0.5, 0.0], [900.0, 700.0], [(0.0, t.wash(None, 0.6)), (1.0, t.bg)]).fill(t.bg).child(card)
 }
 
@@ -161,7 +162,7 @@ fn search_field(s: &App, t: &Theme) -> El {
                 .single_line()
                 .on_edit(|s: &mut App| &mut s.search)
                 .on_input_change(|s: &mut App, _| s.search_changed())
-                .placeholder("Search", t.text3)
+                .placeholder(tr("Search"), t.text3)
                 .color(t.text)
                 .grow(1.0),
         )
@@ -179,8 +180,8 @@ fn playlists_button(s: &App, t: &Theme) -> El {
         .hover(t.hover)
         .cursor(Cursor::Pointer)
         .role("button")
-        .label("Playlists")
-        .help("Playlists")
+        .label(tr("Playlists"))
+        .help(tr("Playlists"))
         .on_press_tx(|s: &mut App, tx: &mut Tx| {
             let mut menu = rune::PopupMenu::new();
             if let Load::Ready(pls) = &s.playlists {
@@ -191,7 +192,7 @@ fn playlists_button(s: &App, t: &Theme) -> El {
                     menu = menu.separator();
                 }
             }
-            menu = menu.item(rune::PopupItem::new("pl-new", "New Playlist…"));
+            menu = menu.item(rune::PopupItem::new("pl-new", tr("New Playlist…")));
             tx.popup_menu(menu, "rail-playlists", |s: &mut App, picked, _| match picked {
                 Some("pl-new") => s.new_playlist(vec![]),
                 Some(id) => {
@@ -224,10 +225,10 @@ fn sidebar(s: &App, cx: &mut Cx<App>, t: &Theme, compact: bool, width: f32) -> E
         nav = nav.items_center();
     }
     for (key, label, ic, route) in items {
-        nav = nav.child(nav_item(s, key, label, ic, route, t, compact));
+        nav = nav.child(nav_item(s, key, tr(label), ic, route, t, compact));
     }
     let foot = row().w_full().py(12.0).gap(8.0).center_y().border_sides([1.0, 0.0, 0.0, 0.0], t.line);
-    let settings = nav_item(s, "nav-settings", "Settings", &icons::SETTINGS, Route::Settings, t, compact);
+    let settings = nav_item(s, "nav-settings", tr("Settings"), &icons::SETTINGS, Route::Settings, t, compact);
     let side = col().key("sidebar").w(width).h_full().fill(t.sidebar).border_sides([0.0, 1.0, 0.0, 0.0], t.line);
 
     if compact {
@@ -245,8 +246,8 @@ fn sidebar(s: &App, cx: &mut Cx<App>, t: &Theme, compact: bool, width: f32) -> E
             .px(10.0)
             .justify_between()
             .center_y()
-            .child(text("PLAYLISTS").font(ty::CAPTION).color(t.text3))
-            .child(widgets::icon_button("new-playlist", &icons::PLUS, 13.0, t.text2, t, "New Playlist").on_press(|s: &mut App| s.new_playlist(vec![]))),
+            .child(text(tr("PLAYLISTS")).font(ty::CAPTION).color(t.text3))
+            .child(widgets::icon_button("new-playlist", &icons::PLUS, 13.0, t.text2, t, tr("New Playlist")).on_press(|s: &mut App| s.new_playlist(vec![]))),
     );
     let mut lists = col().gap(1.0);
     match &s.playlists {
@@ -274,7 +275,7 @@ fn sidebar(s: &App, cx: &mut Cx<App>, t: &Theme, compact: bool, width: f32) -> E
                 );
             }
         }
-        Load::Ready(_) => lists = lists.child(text("No playlists yet").font(ty::SMALL).color(t.text3).px(10.0).py(6.0)),
+        Load::Ready(_) => lists = lists.child(text(tr("No playlists yet")).font(ty::SMALL).color(t.text3).px(10.0).py(6.0)),
         _ => {}
     }
     side.child(el().w_full().h(top).window_drag().pl(insets.leading.max(16.0) + 8.0).center_y().child(if insets.leading > 0.0 { el() } else { wordmark(t, 22.0) }))
@@ -294,8 +295,8 @@ fn topbar(s: &App, cx: &mut Cx<App>, t: &Theme, compact: bool, at_edge: bool) ->
     let can_fwd = !s.forward.is_empty();
     let nav = row()
         .gap(4.0)
-        .child(widgets::icon_button("back", &icons::BACK, 16.0, if can_back { t.text } else { t.text3 }, t, "Back").on_press(|s: &mut App| s.go_back()))
-        .child(widgets::icon_button("forward", &icons::FORWARD, 16.0, if can_fwd { t.text } else { t.text3 }, t, "Forward").on_press(|s: &mut App| s.go_forward()));
+        .child(widgets::icon_button("back", &icons::BACK, 16.0, if can_back { t.text } else { t.text3 }, t, tr("Back")).on_press(|s: &mut App| s.go_back()))
+        .child(widgets::icon_button("forward", &icons::FORWARD, 16.0, if can_fwd { t.text } else { t.text3 }, t, tr("Forward")).on_press(|s: &mut App| s.go_forward()));
     let mut right = row().gap(8.0).center_y().pr(if at_edge { insets.trailing } else { 0.0 } + 12.0);
     if let Some(scan) = &s.scan {
         right = right.child(text(scan.clone()).font(ty::SMALL).color(t.text3).truncate().max_w(220.0));
@@ -408,7 +409,7 @@ fn main(s: &App, cx: &mut Cx<App>, t: &Theme) -> El {
 fn drag_ghost(s: &App, t: &Theme) -> El {
     let Some(d) = &s.drag else { return el() };
     let verb = d.target.as_ref().map(|tg| tg.verb(s));
-    let what = if d.songs.len() == 1 { d.label.clone() } else { format!("{} · {} songs", d.label, d.songs.len()) };
+    let what = if d.songs.len() == 1 { d.label.clone() } else { trf("{label} · {n} songs", &[("label", &d.label), ("n", &d.songs.len())]) };
     row()
         .key("drag-ghost")
         .absolute(d.at[0] + 14.0, d.at[1] + 10.0)

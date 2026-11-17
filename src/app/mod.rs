@@ -24,6 +24,7 @@ use rune::{Latest, Live, LiveText, TextEdit, Tx, Waker};
 use crate::art::Art;
 use crate::audio::{Engine, Status};
 use crate::config::{self, Dirs, Saver, Settings};
+use crate::i18n::trf;
 use crate::media::{Media, MediaCmd};
 use crate::queue::Queue;
 use crate::subsonic::{Album, AlbumListKind, Artist, ArtistInfo, Client, Genre, Lyrics, Playlist, SearchResult, Song, Starred};
@@ -509,7 +510,7 @@ impl App {
     pub fn fire(&mut self, what: &'static str, work: impl FnOnce(&Client) -> crate::subsonic::Result<()> + Send + 'static) {
         self.fetch(work, move |s, r| {
             if let Err(e) = r {
-                s.toast(format!("{what}: {e}"));
+                s.toast(trf("{what}: {e}", &[("what", &what), ("e", &e)]));
             }
         });
     }
@@ -608,7 +609,7 @@ pub fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
     if let Some(r) = s.search_results.take() {
         match r {
             Ok(found) => s.found = Some(found),
-            Err(e) => s.toast(format!("Search failed: {e}")),
+            Err(e) => s.toast(trf("Search failed: {e}", &[("e", &e)])),
         }
         changed = true;
     }

@@ -2,6 +2,7 @@
 //! in the format the settings ask for, and playing them from disk.
 
 use super::{App, Load};
+use crate::i18n::{tr, trf};
 use crate::offline::{Done, Job, List};
 use crate::subsonic::Song;
 
@@ -9,7 +10,7 @@ impl App {
     pub fn toggle_album_download(&mut self, id: &str) {
         if self.offline.has_album(id) {
             self.offline.forget(id, false);
-            self.toast("Download removed");
+            self.toast(tr("Download removed"));
             return;
         }
         let key = id.to_string();
@@ -23,7 +24,7 @@ impl App {
     pub fn toggle_playlist_download(&mut self, id: &str) {
         if self.offline.has_playlist(id) {
             self.offline.forget(id, true);
-            self.toast("Download removed");
+            self.toast(tr("Download removed"));
             return;
         }
         let key = id.to_string();
@@ -32,7 +33,7 @@ impl App {
                 let list = List { id: p.id.clone(), name: p.name.clone(), artist: String::new(), cover_art: p.cover_art.clone(), songs: p.songs };
                 s.keep_offline(list, true);
             }
-            Err(e) => s.toast(format!("Couldn't load the playlist: {e}")),
+            Err(e) => s.toast(trf("Couldn't load the playlist: {e}", &[("e", &e)])),
         });
     }
 
@@ -40,7 +41,12 @@ impl App {
         let name = list.name.clone();
         let missing = self.offline.keep(list, playlist);
         self.offline.save();
-        self.toast(if missing.is_empty() { format!("“{name}” is on this computer") } else { format!("Downloading “{name}”: {} songs", missing.len()) });
+        let msg = if missing.is_empty() {
+            trf("“{name}” is on this computer", &[("name", &name)])
+        } else {
+            trf("Downloading “{name}”: {count} songs", &[("name", &name), ("count", &missing.len())])
+        };
+        self.toast(msg);
         self.download_songs(missing);
     }
 

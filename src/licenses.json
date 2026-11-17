@@ -275,6 +275,12 @@
     "url": "https://github.com/rust-lang/flate2-rs"
    },
    {
+    "name": "flume",
+    "version": "0.12.0",
+    "notice": "Copyright (c) Joshua Barretto",
+    "url": "https://github.com/zesterer/flume"
+   },
+   {
     "name": "font-types",
     "version": "0.12.7",
     "notice": "Copyright (c) 2019 Fontations Developers",
@@ -309,6 +315,18 @@
     "version": "0.3.1",
     "notice": "Copyright (c) 2017 The foreign-types Developers",
     "url": "https://github.com/sfackler/foreign-types"
+   },
+   {
+    "name": "futures-core",
+    "version": "0.3.34",
+    "notice": "Copyright (c) 2016 Alex Crichton\nCopyright (c) 2017 The Tokio Authors",
+    "url": "https://github.com/rust-lang/futures-rs"
+   },
+   {
+    "name": "futures-sink",
+    "version": "0.3.34",
+    "notice": "Copyright (c) 2016 Alex Crichton\nCopyright (c) 2017 The Tokio Authors",
+    "url": "https://github.com/rust-lang/futures-rs"
    },
    {
     "name": "generic-array",
@@ -375,6 +393,12 @@
     "version": "1.10.1",
     "notice": "Copyright (c) 2015-2025 Sean McArthur",
     "url": "https://github.com/seanmonstar/httparse"
+   },
+   {
+    "name": "if-addrs",
+    "version": "0.15.0",
+    "notice": "Copyright 2018 MaidSafe.net limited.\nCopyright 2020 messense",
+    "url": "https://github.com/messense/if-addrs"
    },
    {
     "name": "image",
@@ -461,10 +485,22 @@
     "url": "https://github.com/RustCrypto/hashes"
    },
    {
+    "name": "mdns-sd",
+    "version": "0.22.0",
+    "notice": "Copyright (c) 2021-2022, Han Xu, keepsimple@gmail.com",
+    "url": "https://github.com/keepsimple1/mdns-sd"
+   },
+   {
     "name": "memmap2",
     "version": "0.9.12",
     "notice": "Copyright (c) 2020 Yevhenii Reizner\nCopyright (c) 2015 Dan Burkert",
     "url": "https://github.com/RazrFalcon/memmap2-rs"
+   },
+   {
+    "name": "mio",
+    "version": "1.2.5",
+    "notice": "Copyright (c) 2014 Carl Lerche and other MIO contributors",
+    "url": "https://github.com/tokio-rs/mio"
    },
    {
     "name": "naga",
@@ -815,10 +851,28 @@
     "url": "https://github.com/rust-analyzer/smol_str"
    },
    {
+    "name": "socket-pktinfo",
+    "version": "0.4.2",
+    "notice": "Copyright (c) 2025 Pixsper",
+    "url": "https://github.com/pixsper/socket-pktinfo"
+   },
+   {
+    "name": "socket2",
+    "version": "0.6.5",
+    "notice": "Copyright (c) 2014 Alex Crichton",
+    "url": "https://github.com/rust-lang/socket2"
+   },
+   {
     "name": "souvlaki",
     "version": "0.8.3",
     "notice": "Copyright (c) 2021 Aldo Acevedo",
     "url": "https://github.com/Sinono3/souvlaki"
+   },
+   {
+    "name": "spin",
+    "version": "0.9.9",
+    "notice": "Copyright (c) 2014 Mathijs van de Nes",
+    "url": "https://github.com/mvdnes/spin-rs.git"
    },
    {
     "name": "stable_deref_trait",
@@ -849,6 +903,12 @@
     "version": "0.2.10",
     "notice": "Copyright (c) 2020 Chad Brokaw",
     "url": "https://github.com/dfrg/swash"
+   },
+   {
+    "name": "sys-locale",
+    "version": "0.3.2",
+    "notice": "Copyright (c) 2021 1Password",
+    "url": "https://github.com/1Password/sys-locale"
    },
    {
     "name": "taffy",
