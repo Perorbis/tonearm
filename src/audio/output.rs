@@ -39,6 +39,8 @@ enum Stream {
     /// Windows exclusive mode (WASAPI), past the mixer.
     #[cfg(target_os = "windows")]
     Exclusive(super::wasapi::Exclusive),
+    /// An AirPlay speaker on the network.
+    AirPlay(super::raop::AirPlay),
     /// A pretend device that consumes samples on a thread at `speed`× real time: for tests and
     /// machines without sound (`TONEARM_VIRTUAL_OUTPUT=<speed>`).
     Virtual { running: Arc<AtomicBool>, _stop: StopOnDrop },
@@ -65,6 +67,9 @@ pub struct Output {
     default_device: bool,
     /// How many times faster than real time the device plays (1 for real devices).
     pub speed: f64,
+    /// The device name this output was opened for when it isn't a sound card's
+    /// ("airplay://…").
+    target: Option<String>,
 }
 
 pub fn device_name(d: &cpal::Device) -> String {
@@ -93,6 +98,9 @@ impl Output {
     /// With `exclusive` (Windows), the device is Tonearm's alone, at the song's rate; when it
     /// refuses, shared mode it is.
     pub fn open(device: Option<&str>, rate: u32, channels: usize, match_rate: bool, gain: f32, exclusive: bool) -> Result<Output, String> {
+        if let Some(target) = device.and_then(|d| d.strip_prefix("airplay://")) {
+            return Self::open_airplay(target, gain);
+        }
         if let Some(speed) = std::env::var("TONEARM_VIRTUAL_OUTPUT").ok().and_then(|v| v.parse::<f64>().ok()) {
             return Ok(Self::open_virtual(rate, channels.max(2), gain, speed));
         }
@@ -136,7 +144,7 @@ impl Output {
         }?);
         let name = device_name(&dev);
         let default_device = device.is_none_or(|want| want != name);
-        Ok(Output { stream, rate: out_rate, channels: out_ch as usize, device: name, producer, written: 0, shared, playing: false, default_device, speed: 1.0 })
+        Ok(Output { stream, rate: out_rate, channels: out_ch as usize, device: name, producer, written: 0, shared, playing: false, default_device, speed: 1.0, target: None })
     }
 
     #[cfg(target_os = "windows")]
@@ -150,7 +158,18 @@ impl Output {
         let ex = super::wasapi::open(device, rate, ch, shared.clone(), move |r, c| Feeder::new(consumer, fs, r, c))?;
         let (out_rate, out_ch, name) = (ex.rate, ex.channels, ex.name.clone());
         let default_device = device.is_none_or(|want| want != name);
-        Ok(Output { stream: Stream::Exclusive(ex), rate: out_rate, channels: out_ch, device: format!("{name} (exclusive)"), producer, written: 0, shared, playing: false, default_device, speed: 1.0 })
+        Ok(Output { stream: Stream::Exclusive(ex), rate: out_rate, channels: out_ch, device: format!("{name} (exclusive)"), producer, written: 0, shared, playing: false, default_device, speed: 1.0, target: None })
+    }
+
+    fn open_airplay(target: &str, gain: f32) -> Result<Output, String> {
+        let rate = super::raop::RATE;
+        let (producer, consumer) = rtrb::RingBuffer::<f32>::new((rate as usize * 2 * 3 / 4).max(8192));
+        let shared = Arc::new(OutShared::default());
+        shared.set_gain(gain);
+        let fs = shared.clone();
+        let ap = super::raop::open(target, shared.clone(), move |r, c| Feeder::new(consumer, fs, r, c).for_network())?;
+        let device = format!("AirPlay · {}", ap.name);
+        Ok(Output { stream: Stream::AirPlay(ap), rate, channels: 2, device, producer, written: 0, shared, playing: false, default_device: false, speed: 1.0, target: Some(format!("airplay://{target}")) })
     }
 
     fn open_virtual(rate: u32, channels: usize, gain: f32, speed: f64) -> Output {
@@ -184,6 +203,7 @@ impl Output {
             playing: false,
             default_device: true,
             speed,
+            target: None,
         }
     }
 
@@ -234,6 +254,10 @@ impl Output {
                     x.set_running(true);
                     true
                 }
+                Stream::AirPlay(a) => {
+                    a.set_running(true);
+                    true
+                }
                 Stream::Virtual { running, .. } => {
                     running.store(true, Ordering::Release);
                     true
@@ -248,6 +272,7 @@ impl Output {
                 Stream::Device(s) => drop(s.pause()),
                 #[cfg(target_os = "windows")]
                 Stream::Exclusive(x) => x.set_running(false),
+                Stream::AirPlay(a) => a.set_running(false),
                 Stream::Virtual { running, .. } => running.store(false, Ordering::Release),
             }
             self.playing = false;
@@ -256,9 +281,11 @@ impl Output {
 
     /// True when this output is on `device` (`None`: the system default).
     pub fn device_matches(&self, device: Option<&str>) -> bool {
-        match device {
-            None => self.default_device,
-            Some(d) => d == self.device.trim_end_matches(" (exclusive)"),
+        match (device, &self.target) {
+            (Some(d), Some(t)) => d == t,
+            (_, Some(_)) => false,
+            (None, None) => self.default_device,
+            (Some(d), None) => d == self.device.trim_end_matches(" (exclusive)"),
         }
     }
 
@@ -275,12 +302,26 @@ pub(super) struct Feeder {
     gain: f32,
     channels: usize,
     eq: super::eq::EqState,
+    /// A network speaker: it takes the volume itself and reports what it has played.
+    network: bool,
 }
 
 impl Feeder {
     pub(super) fn new(consumer: rtrb::Consumer<f32>, shared: Arc<OutShared>, rate: u32, channels: usize) -> Feeder {
         let gain = f32::from_bits(shared.gain.load(Ordering::Relaxed));
-        Feeder { consumer, shared, consumed: 0, gain, channels: channels.max(1), eq: super::eq::EqState::new(rate, channels) }
+        Feeder { consumer, shared, consumed: 0, gain, channels: channels.max(1), eq: super::eq::EqState::new(rate, channels), network: false }
+    }
+
+    /// For a network speaker: samples at unity gain, and `consumed` left to the sender.
+    pub(super) fn for_network(mut self) -> Feeder {
+        self.network = true;
+        self.gain = 1.0;
+        self
+    }
+
+    /// The ring index of the next sample this takes.
+    pub(super) fn index(&self) -> u64 {
+        self.consumed
     }
 
     pub(super) fn fill<T: SizedSample + FromSample<f32>>(&mut self, data: &mut [T]) {
@@ -294,7 +335,7 @@ impl Feeder {
             }
             self.consumed += n as u64;
         }
-        let target = f32::from_bits(self.shared.gain.load(Ordering::Relaxed));
+        let target = if self.network { 1.0 } else { f32::from_bits(self.shared.gain.load(Ordering::Relaxed)) };
         let n = if self.consumed < stale { 0 } else { data.len().min(self.consumer.slots()) };
         let mut i = 0;
         if n > 0
@@ -325,7 +366,9 @@ impl Feeder {
             }
         }
         self.consumed += i as u64;
-        self.shared.consumed.store(self.consumed, Ordering::Release);
+        if !self.network {
+            self.shared.consumed.store(self.consumed, Ordering::Release);
+        }
     }
 }
 

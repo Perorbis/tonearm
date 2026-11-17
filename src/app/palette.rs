@@ -55,13 +55,14 @@ impl Item {
     }
 }
 
-const PAGES: [(Route, &str); 11] = [
+const PAGES: [(Route, &str); 12] = [
     (Route::Home, "Home"),
     (Route::Albums, "Albums"),
     (Route::Artists, "Artists"),
     (Route::Songs, "Songs"),
     (Route::Genres, "Genres"),
     (Route::Favorites, "Favorites"),
+    (Route::History, "History"),
     (Route::Downloads, "Downloads"),
     (Route::Stats, "Statistics"),
     (Route::Settings, "Settings"),

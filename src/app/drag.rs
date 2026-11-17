@@ -93,10 +93,10 @@ impl App {
                 tx.instant();
                 tx.element_at(at[0], at[1], |s: &mut App, picked, _| {
                     let page = match &s.route {
-                        super::Route::Playlist(id) if s.playlist_sort(id).is_manual() => Some(id.clone()),
+                        super::Route::Playlist(id) if s.playlist_sort(id).is_manual() && s.playlist_editable(id) => Some(id.clone()),
                         _ => None,
                     };
-                    let target = picked.as_ref().and_then(|p| target_of(p, page.as_deref()));
+                    let target = picked.as_ref().and_then(|p| target_of(p, page.as_deref())).filter(|t| !matches!(t, Target::Playlist(id) if !s.playlist_editable(id)));
                     if let Some(dr) = &mut s.drag {
                         // A playlist's songs move only within it; other lists' songs don't land there.
                         dr.target = target.filter(|t| !matches!(t, Target::PlaylistRow(_)) || dr.playlist_row.as_ref().is_some_and(|(id, _)| Some(id) == page.as_ref()));

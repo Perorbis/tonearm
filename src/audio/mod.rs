@@ -15,6 +15,7 @@ pub mod convert;
 pub mod decode;
 pub mod eq;
 pub mod output;
+pub mod raop;
 pub mod source;
 #[cfg(target_os = "windows")]
 pub mod wasapi;
@@ -521,13 +522,18 @@ impl Worker {
         self.set_current_dl(None);
     }
 
+    /// The output switches to each song's rate: a sound card asked to (or in exclusive mode).
+    /// An AirPlay speaker always takes 44.1 kHz.
+    fn rate_follows(&self) -> bool {
+        let network = self.device.as_deref().is_some_and(|d| d.starts_with("airplay://"));
+        !network && (self.match_rate || (self.exclusive && cfg!(target_os = "windows")))
+    }
+
     /// The output for `format`: kept when it already runs at the right rate.
     fn ensure_output(&mut self, format: Format) -> Result<(), String> {
         let want_rate = format.rate;
-        let exclusive = self.exclusive && cfg!(target_os = "windows");
-        let keep = self.output.as_ref().is_some_and(|o| {
-            !o.failed() && ((!self.match_rate && !exclusive) || o.rate == want_rate) && o.channels >= format.channels.min(2) && o.device_matches(self.device.as_deref())
-        });
+        let follows = self.rate_follows();
+        let keep = self.output.as_ref().is_some_and(|o| !o.failed() && (!follows || o.rate == want_rate) && o.channels >= format.channels.min(2) && o.device_matches(self.device.as_deref()));
         if !keep {
             self.output = None;
             let out = Output::open(self.device.as_deref(), want_rate, format.channels, self.match_rate || self.exclusive, self.gain, self.exclusive)?;
@@ -772,7 +778,7 @@ impl Worker {
         match opened {
             Ok((dec, dl)) => {
                 let Some(out) = self.output.as_ref() else { return };
-                let same_rate = (!self.match_rate && !self.exclusive) || out.rate == dec.format.rate;
+                let same_rate = !self.rate_follows() || out.rate == dec.format.rate;
                 if same_rate && out.channels >= dec.format.channels.min(2) {
                     let conv = Converter::new(dec.format.rate, dec.format.channels, out.rate, out.channels, req.gain);
                     let at = out.written + (self.pending.len() - self.pending_at) as u64;
@@ -815,7 +821,7 @@ impl Worker {
         self.set_current_dl(Some(current_dl));
         let Some(out) = self.output.as_ref() else { return };
         // Mixing needs one output rate; a song wanting the device at another joins after a reopen.
-        if ((self.match_rate || self.exclusive) && out.rate != dec.format.rate) || out.channels < dec.format.channels.min(2) {
+        if (self.rate_follows() && out.rate != dec.format.rate) || out.channels < dec.format.channels.min(2) {
             self.xfade_skip = Some(req.token);
             // Opened already: the gapless (or reopening) join takes it from here.
             self.opened = Some((req.token, dec, dl));

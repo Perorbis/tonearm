@@ -23,6 +23,11 @@ cpal = "0.18"
 rubato = "0.16"
 rtrb = "0.3"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+mdns-sd = "0.22.0"
+socket2 = "0.6.5"
+native-tls = "0.2.18"
+if-addrs = "0.15.0"
+sys-locale = "0.3.2"
 
 [target.'cfg(target_os = "windows")'.dependencies]
 windows = { version = "0.62", features = [
@@ -34,6 +39,7 @@ windows = { version = "0.62", features = [
     "Win32_System_Com",
     "Win32_System_Com_StructuredStorage",
     "Win32_System_Threading",
+    "Win32_System_Time",
     "Win32_System_Variant",
     "Win32_Security",
     "Win32_Devices_Properties",

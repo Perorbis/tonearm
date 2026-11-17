@@ -1,13 +1,16 @@
 //! The app's state and the plumbing that feeds it: a pool for server calls, a bus that lands
 //! their answers on the UI thread, and the hooks Rune calls (`setup`, `poll`, keys).
 
+pub mod cast;
 pub mod downloads;
 pub mod drag;
 pub mod eq;
 pub mod library;
+pub mod listening;
 pub mod palette;
 pub mod sleep;
 pub mod playback;
+pub mod shortcuts;
 pub mod stats;
 #[cfg(test)]
 mod tests;
@@ -109,6 +112,7 @@ pub enum Route {
     Downloads,
     Equalizer,
     Stats,
+    History,
 }
 
 impl Route {
@@ -233,6 +237,8 @@ pub struct PlayerUi {
     /// Where a seek drag is, 0..=1.
     pub scrubbing: Option<f32>,
     pub scrobbled: bool,
+    /// The play is in the listening history.
+    pub recorded: bool,
     pub failures: u32,
     pub position: f64,
 }
@@ -290,6 +296,10 @@ pub struct App {
     pub pending_copy: Option<String>,
     /// Albums and playlists kept on disk.
     pub offline: crate::offline::Offline,
+    /// What was played here, and when.
+    pub history: crate::history::History,
+    /// How many plays the History page shows.
+    pub history_shown: usize,
     /// The connection is metered (mobile internet, a phone's hotspot).
     pub metered: bool,
     /// The server can't be reached: only downloads play.
@@ -306,6 +316,12 @@ pub struct App {
     pub sleep_from: Option<(u64, String)>,
     /// The timer is fading the volume out.
     pub sleep_fading: bool,
+    /// The speaker playing, while casting.
+    pub cast: Option<cast::Casting>,
+    /// The speaker picker and what it found.
+    pub cast_picker: cast::CastPicker,
+    /// The shortcut waiting for its new keys, in Settings.
+    pub recording_shortcut: Option<&'static str>,
     /// The sections open on the licenses page.
     pub licenses_open: std::collections::HashSet<usize>,
 
@@ -337,6 +353,7 @@ impl App {
         let bus = Bus { tx, waker: Arc::new(OnceLock::new()) };
         let dirs = Dirs::new();
         let settings = config::load(&dirs);
+        crate::i18n::set_language(&settings.language);
         let saver = Saver::new(dirs.settings_file());
         let events = bus.clone();
         let engine = Engine::new(dirs.streams(), move |e| {
@@ -347,6 +364,8 @@ impl App {
         art.set_account(&settings.tag());
         let mut offline = crate::offline::Offline::new(dirs.offline());
         offline.set_account(&settings.tag());
+        let mut history = crate::history::History::new(dirs.history());
+        history.set_account(&settings.tag());
         let streams = dirs.streams();
         let _ = std::thread::Builder::new().name("tonearm-clean".into()).spawn(move || crate::audio::source::clean_leftovers(&streams));
         let sync = std::env::var_os("TONEARM_SYNC").is_some();
@@ -375,6 +394,7 @@ impl App {
             loading: false,
             scrubbing: None,
             scrobbled: false,
+            recorded: false,
             failures: 0,
             position: 0.0,
         };
@@ -427,10 +447,15 @@ impl App {
             lyrics: HashMap::new(),
             show_lyrics: false,
             licenses_open: Default::default(),
+            recording_shortcut: None,
+            cast: None,
+            cast_picker: Default::default(),
             palette: None,
             drag: None,
             eq_browser: None,
             offline,
+            history,
+            history_shown: 200,
             offline_mode: false,
             metered: false,
             pending_copy: None,
@@ -506,6 +531,10 @@ impl App {
         if route != Route::Equalizer {
             // AutoEq's list is big; it goes with the page.
             self.eq_browser = None;
+        }
+        if route != Route::History {
+            self.history.entries = None;
+            self.history_shown = 200;
         }
         let old = std::mem::replace(&mut self.route, route);
         self.back.push(old);
@@ -612,6 +641,14 @@ pub fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
     }
     if s.palette_poll() {
         changed = true;
+    }
+    if s.cast_picker.open && s.cast_picker.searching_until > 0.0 {
+        if now < s.cast_picker.searching_until {
+            tx.wake_at(s.cast_picker.searching_until);
+        } else {
+            s.cast_picker.searching_until = 0.0;
+            changed = true;
+        }
     }
     if s.sleep.is_some() {
         let before = s.sleep;

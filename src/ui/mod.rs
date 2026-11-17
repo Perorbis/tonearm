@@ -1,8 +1,10 @@
 //! The window: sidebar, page, queue and player, or the sign-in card.
 
+pub mod cast;
 pub mod detail;
 pub mod downloads;
 pub mod equalizer;
+pub mod history;
 pub mod icons;
 pub mod licenses;
 pub mod palette;
@@ -206,13 +208,14 @@ fn playlists_button(s: &App, t: &Theme) -> El {
 fn sidebar(s: &App, cx: &mut Cx<App>, t: &Theme, compact: bool, width: f32) -> El {
     let insets = cx.chrome_insets();
     let top = TOPBAR_H.max(insets.height);
-    let items: [(&str, &str, &'static rune::Icon, Route); 8] = [
+    let items: [(&str, &str, &'static rune::Icon, Route); 9] = [
         ("nav-home", "Home", &icons::HOME, Route::Home),
         ("nav-albums", "Albums", &icons::ALBUM, Route::Albums),
         ("nav-artists", "Artists", &icons::ARTIST, Route::Artists),
         ("nav-songs", "Songs", &icons::SONGS, Route::Songs),
         ("nav-genres", "Genres", &icons::GENRES, Route::Genres),
         ("nav-favorites", "Favorites", &icons::HEART, Route::Favorites),
+        ("nav-history", "History", &icons::HISTORY, Route::History),
         ("nav-downloads", "Downloads", &icons::DOWNLOAD, Route::Downloads),
         ("nav-stats", "Statistics", &icons::CHART, Route::Stats),
     ];
@@ -266,7 +269,7 @@ fn sidebar(s: &App, cx: &mut Cx<App>, t: &Theme, compact: bool, width: f32) -> E
                         .cursor(Cursor::Pointer)
                         .on_press(move |s: &mut App| s.navigate(Route::Playlist(id.clone())))
                         .on_secondary_press(move |s: &mut App, pp: PointerPress, tx: &mut Tx| detail::sidebar_playlist_menu(s, &mid, &mname, pp, tx))
-                        .child(icon(&icons::PLAYLIST, 15.0).color(if active { t.accent } else { t.text3 }))
+                        .child(icon(if p.is_smart(&s.settings.user) { &icons::SMART } else { &icons::PLAYLIST }, 15.0).color(if active { t.accent } else { t.text3 }))
                         .child(text(p.name.clone()).font(ty::NAV).color(if active { t.text } else { t.text2 }).truncate().grow(1.0).min_w(0.0)),
                 );
             }
@@ -332,6 +335,7 @@ fn page(s: &App, t: &Theme, w: f32) -> El {
         Route::Downloads => downloads::view(s, t, w),
         Route::Equalizer => equalizer::view(s, t, w),
         Route::Stats => stats::view(s, t, w),
+        Route::History => history::view(s, t, w),
     }
 }
 
@@ -395,6 +399,7 @@ fn main(s: &App, cx: &mut Cx<App>, t: &Theme) -> El {
         .fill(t.bg)
         .child(row().w_full().grow(1.0).min_h(0.0).child(sidebar(s, cx, t, compact, side_w)).child(content))
         .child(player::player_bar(s, t, win_w))
+        .child(cast::panel(s, t))
         .child(palette::view(s, t, win_w))
         .child(drag_ghost(s, t))
 }
@@ -424,50 +429,21 @@ fn drag_ghost(s: &App, t: &Theme) -> El {
         .inert()
 }
 
-/// Keys no field took: space plays, arrows seek, ⌘F searches, Escape closes Now Playing.
+/// Keys no field took: the shortcut being recorded, Escape closing what's open, then the
+/// shortcuts (Settings → Keyboard shortcuts).
 pub fn on_key(s: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if s.screen != Screen::Main {
         return false;
     }
-    let cmd = ev.mods.cmd;
+    if s.record_shortcut(ev, tx) {
+        return true;
+    }
     match &ev.key {
-        Key::Text(t) if t == " " && tx.focused().is_none() => s.toggle_play(),
-        Key::Command('k') => {
-            if s.palette.is_some() {
-                s.close_palette();
-            } else {
-                s.open_palette();
-                tx.focus("palette-input", true);
-            }
-        }
         Key::Escape if s.palette.is_some() => s.close_palette(),
-        Key::Command('f') => tx.focus("search", true),
-        Key::Command('l') => s.now_playing = !s.now_playing,
-        Key::Command('[') => s.go_back(),
-        Key::Command(']') => s.go_forward(),
-        Key::Command('r') => s.refresh(),
-        Key::Command(',') => s.navigate(Route::Settings),
-        Key::Right if cmd => s.next(),
-        Key::Left if cmd => s.previous(),
-        Key::Up if cmd => {
-            let v = s.player.volume + 0.06;
-            s.set_volume(v, true)
-        }
-        Key::Down if cmd => {
-            let v = s.player.volume - 0.06;
-            s.set_volume(v, true)
-        }
-        Key::Right if tx.focused().is_none() => {
-            let p = s.player.position + 10.0;
-            s.seek_to(p)
-        }
-        Key::Left if tx.focused().is_none() => {
-            let p = s.player.position - 10.0;
-            s.seek_to(p)
-        }
+        Key::Escape if s.cast_picker.open => s.close_cast_picker(),
         Key::Escape if s.now_playing => s.now_playing = false,
         Key::Escape if s.renaming.is_some() => s.renaming = None,
-        _ => return false,
+        _ => return s.run_shortcut(ev, tx),
     }
     true
 }

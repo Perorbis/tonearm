@@ -220,3 +220,61 @@ fn crossfades_between_albums() {
     assert!(joined >= a.duration as f64 - 1.5, "gapless: the whole first song plays: {joined:.2}");
     assert!((joined - faded - 4.0).abs() < 1.5, "crossfade: the second song starts about 4 s before the end: {faded:.2}");
 }
+
+/// Plays to an AirPlay receiver given by `TONEARM_TEST_AIRPLAY` ("host:port"; shairport-sync
+/// in classic mode works): the song starts, the clock runs at real time, about two seconds
+/// behind what's sent, and pausing and seeking carry on from where the speaker was.
+#[test]
+fn plays_to_airplay() {
+    let (Some(c), Ok(target)) = (client(), std::env::var("TONEARM_TEST_AIRPLAY")) else { return };
+    let song = c.search("Silver Thread", 0, 0, 1).unwrap().songs.remove(0);
+    let req = super::TrackRequest { token: 1, url: c.stream_url(&song.id), fallback_url: None, crossfade: false, ext: song.suffix.clone(), gain: 1.0, duration: song.duration as f64 };
+    let (tx, rx) = std::sync::mpsc::channel();
+    let engine = super::Engine::new(dir(), move |e| {
+        let _ = tx.send((std::time::Instant::now(), e));
+    });
+    engine.set_device(Some(format!("airplay://{target}/Test")));
+    engine.set_gain(0.5);
+    engine.load(req, 0.0, true);
+    let started = loop {
+        let (at, e) = rx.recv_timeout(Duration::from_secs(20)).expect("starts");
+        match e {
+            super::Event::Started { token: 1 } => break at,
+            super::Event::Failed { message, .. } => panic!("{message}"),
+            _ => {}
+        }
+    };
+    // Seconds tick in real time once the speaker's two seconds have passed.
+    let mut ticks = Vec::new();
+    while ticks.len() < 4 {
+        let (at, e) = rx.recv_timeout(Duration::from_secs(10)).expect("ticks");
+        if let super::Event::Second { position, .. } = e {
+            ticks.push((at.duration_since(started).as_secs_f64(), position));
+        }
+    }
+    eprintln!("ticks (wall s, song s): {ticks:?}");
+    let st = engine.status();
+    assert_eq!(st.output_rate, 44_100);
+    assert!(st.device.starts_with("AirPlay"), "{}", st.device);
+    let (w0, p0) = ticks[0];
+    let (w3, p3) = ticks[3];
+    assert!(((w3 - w0) - (p3 - p0)).abs() < 0.5, "real time: {ticks:?}");
+    assert!(w0 - p0 > 1.5, "the clock follows what's heard, ~2 s behind: {ticks:?}");
+    // Pause: the position stays; resume carries on from it.
+    engine.pause();
+    std::thread::sleep(Duration::from_millis(1500));
+    let paused = engine.status().position;
+    std::thread::sleep(Duration::from_millis(1000));
+    assert!((engine.status().position - paused).abs() < 0.05, "holds while paused");
+    engine.play();
+    std::thread::sleep(Duration::from_millis(3500));
+    let resumed = engine.status().position;
+    assert!(resumed > paused + 0.5 && resumed < paused + 3.0, "resumed from {paused:.2}: now {resumed:.2}");
+    engine.seek(20.0);
+    std::thread::sleep(Duration::from_millis(3000));
+    let after = engine.status().position;
+    assert!((20.0..22.5).contains(&after), "after seeking to 20 s: {after:.2}");
+    engine.stop();
+    drop(engine);
+    std::thread::sleep(Duration::from_millis(300));
+}

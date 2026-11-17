@@ -53,7 +53,9 @@ impl App {
             self.sleep_fading = true;
             let v = if self.player.muted { 0.0 } else { self.player.volume };
             let k = (left / FADE) as f32;
-            self.engine.set_gain(v * v * v * k * k);
+            if !self.cast_cmd(crate::cast::Cmd::Volume(v * k)) {
+                self.engine.set_gain(v * v * v * k * k);
+            }
             return Some(0.1);
         }
         // The label counts minutes, then seconds.

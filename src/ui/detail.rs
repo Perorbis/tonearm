@@ -107,9 +107,11 @@ pub fn album(s: &App, id: &str, t: &Theme, w: f32) -> El {
     }
     meta.push(widgets::summary(a.song_count.max(a.songs.len() as u32), a.duration));
     let mut lines = vec![artist, text(meta.join(" · ")).font(ty::SMALL).color(t.text2)];
+    let mut badges = row().gap(14.0).center_y().mt(4.0);
     if let Some(f) = first {
-        lines.push(widgets::quality_badge(f, t).mt(4.0));
+        badges = badges.child(widgets::quality_badge(f, t));
     }
+    lines.push(badges.child(widgets::rating_stars("album-rating", &a.id, s.rating(&a.id, a.user_rating), t)));
     let (pid, sid, hid) = (a.id.clone(), a.id.clone(), a.id.clone());
     let (mid, martist) = (a.id.clone(), a.artist_id.clone());
     let buttons = row()
@@ -185,7 +187,10 @@ pub fn artist(s: &App, id: &str, t: &Theme, w: f32) -> El {
         None => pic.child(icon(&icons::ARTIST, 64.0).color(t.text3)),
     };
     let songs_n: u32 = a.albums.iter().map(|x| x.song_count).sum();
-    let lines = vec![text(format!("{} albums · {} songs", a.albums.len(), songs_n)).font(ty::SMALL).color(t.text2)];
+    let lines = vec![
+        text(format!("{} albums · {} songs", a.albums.len(), songs_n)).font(ty::SMALL).color(t.text2),
+        widgets::rating_stars("artist-rating", &a.id, s.rating(&a.id, a.user_rating), t).mt(4.0),
+    ];
     let (rid, rname, hid) = (a.id.clone(), a.name.clone(), a.id.clone());
     let top_id = a.id.clone();
     let buttons = row()
@@ -257,11 +262,25 @@ pub fn playlist(s: &App, id: &str, t: &Theme, w: f32) -> El {
             .focus_within_ring(2.0, 0.0, t.accent),
         None => text(p.name.clone()).font(ty::HERO).color(t.text).max_lines(2),
     };
-    let mut info = col().grow(1.0).min_w(0.0).gap(6.0).justify_end().child(text("PLAYLIST").font(ty::CAPTION).color(t.text2)).child(title);
+    let smart = p.is_smart(&s.settings.user);
+    let caption = if smart { "SMART PLAYLIST" } else { "PLAYLIST" };
+    let mut info = col().grow(1.0).min_w(0.0).gap(6.0).justify_end().child(text(caption).font(ty::CAPTION).color(t.text2)).child(title);
     if !p.comment.is_empty() {
         info = info.child(text(p.comment.clone()).font(ty::BODY).color(t.text2).max_lines(2));
     }
-    info = info.child(text(format!("{} · {}", if p.owner.is_empty() { "You".to_string() } else { p.owner.clone() }, widgets::summary(p.song_count.max(p.songs.len() as u32), p.duration))).font(ty::SMALL).color(t.text2));
+    let owner = if p.owner.is_empty() || p.owner == s.settings.user { "You".to_string() } else { p.owner.clone() };
+    info = info.child(text(format!("{owner} · {}", widgets::summary(p.song_count.max(p.songs.len() as u32), p.duration))).font(ty::SMALL).color(t.text2));
+    if smart {
+        info = info.child(
+            row()
+                .gap(6.0)
+                .center_y()
+                .child(icon(&icons::SMART, 13.0).color(t.accent))
+                .child(text("Updates by itself from rules on the server. Its songs can't be edited here.").font(ty::SMALL).color(t.text3).wrap().max_w(460.0)),
+        );
+    } else if !p.editable(&s.settings.user) {
+        info = info.child(text("Read-only: only its owner can change it.").font(ty::SMALL).color(t.text3));
+    }
     let (play_id, shuf_id, more_id, more_name) = (p.id.clone(), p.id.clone(), p.id.clone(), p.name.clone());
     let buttons = row()
         .gap(10.0)
@@ -283,7 +302,7 @@ pub fn playlist(s: &App, id: &str, t: &Theme, w: f32) -> El {
     let head = el().w_full().child(backdrop(s, &p.cover_art, 360.0, t)).child(row().w_full().px(PAGE_PAD).pt(16.0).pb(30.0).gap(28.0).items_end().child(cover.shadow(18.0, 44.0, t.shadow)).child(info));
     let mut page = col().w_full().pb(48.0).child(head);
     if p.songs.is_empty() {
-        return page.child(widgets::empty(t, "This playlist is empty", "Add songs from their ⋯ menu."));
+        return page.child(if smart { widgets::empty(t, "No songs match yet", "Its rules pick songs as your library grows.") } else { widgets::empty(t, "This playlist is empty", "Add songs from their ⋯ menu.") });
     }
     let key = p.id.clone();
     let get = super::pages::song_getter(move |s: &App, i| s.playlist_pages.get(&key).and_then(Load::ready).and_then(|p| p.shown(i)));
@@ -344,15 +363,16 @@ fn reverse_button(id: &str, sort: ListSort, t: &Theme) -> El {
 }
 
 pub fn playlist_menu(s: &mut App, id: &str, name: &str, anchor: impl Into<rune::PopupAnchor>, tx: &mut Tx) {
-    let menu = PopupMenu::new()
+    let editable = s.playlist_editable(id);
+    let mut menu = PopupMenu::new()
         .item(PopupItem::new("next", "Add to Front of Queue"))
         .item(PopupItem::new("queue", "Add to End of Queue"))
         .separator()
         .item(PopupItem::new("download", if s.offline.has_playlist(id) { "Remove Download" } else { "Download" }))
-        .item(PopupItem::new("share", "Copy Share Link"))
-        .separator()
-        .item(PopupItem::new("rename", "Rename…"))
-        .item(PopupItem::new("delete", format!("Delete “{name}”")));
+        .item(PopupItem::new("share", "Copy Share Link"));
+    if editable {
+        menu = menu.separator().item(PopupItem::new("rename", "Rename…")).item(PopupItem::new("delete", format!("Delete “{name}”")));
+    }
     let id = id.to_string();
     let name = name.to_string();
     tx.popup_menu(menu, anchor, move |s: &mut App, picked, _| match picked {

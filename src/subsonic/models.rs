@@ -116,6 +116,7 @@ pub struct Artist {
     pub cover_art: String,
     pub artist_image_url: String,
     pub starred: Option<String>,
+    pub user_rating: u8,
     #[serde(rename = "album")]
     pub albums: Vec<Album>,
 }
@@ -141,6 +142,11 @@ pub struct Playlist {
     pub duration: u32,
     pub cover_art: String,
     pub changed: String,
+    /// Not the user's to change: a smart playlist, or someone else's.
+    pub readonly: bool,
+    /// When the server evaluates a smart playlist's rules again (OpenSubsonic); empty for a
+    /// playlist of hand-picked songs.
+    pub valid_until: String,
     #[serde(rename = "entry")]
     pub songs: Vec<Song>,
     /// The order the songs show in (indexes into `songs`), when the view sorts them; empty
@@ -150,6 +156,17 @@ pub struct Playlist {
 }
 
 impl Playlist {
+    /// A Navidrome smart playlist: its songs come from rules (an `.nsp` file) and update by
+    /// themselves.
+    /// `getPlaylist` names when the rules run again; the list only says it's read-only,
+    /// which for a playlist of the user's own means smart.
+    pub fn is_smart(&self, user: &str) -> bool {
+        !self.valid_until.is_empty() || (self.readonly && (self.owner.is_empty() || self.owner == user))
+    }
+    /// The user may add, remove and reorder its songs, rename it and delete it.
+    pub fn editable(&self, user: &str) -> bool {
+        !self.readonly && self.valid_until.is_empty() && (self.owner.is_empty() || self.owner == user)
+    }
     /// The index in `songs` of the song shown at `shown`.
     pub fn original_index(&self, shown: usize) -> usize {
         if self.order.len() == self.songs.len() { self.order.get(shown).copied().unwrap_or(shown) } else { shown }
