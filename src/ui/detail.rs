@@ -7,6 +7,7 @@ use super::pages::{album_grid, grid_dims, list_header, page_header, song_list};
 use super::theme::{PAGE_PAD, TILE_GAP, Theme, ty};
 use super::widgets::{self, ListRef, RowCtx, album_tile, artist_tile, track_row};
 use crate::app::{App, Load, Route};
+use crate::i18n::{tr, trf};
 use crate::art;
 use crate::config::{ListSort, SongSort};
 use crate::subsonic::{Album, StarKind};
@@ -51,8 +52,8 @@ fn heart_button(key: &str, starred: bool, t: &Theme) -> El {
         .fill(t.field)
         .hover(t.hover)
         .cursor(Cursor::Pointer)
-        .label(if starred { "Remove from Favorites" } else { "Add to Favorites" })
-        .help(if starred { "Remove from Favorites" } else { "Add to Favorites" })
+        .label(if starred { tr("Remove from Favorites") } else { tr("Add to Favorites") })
+        .help(if starred { tr("Remove from Favorites") } else { tr("Add to Favorites") })
         .child(icon(if starred { &icons::HEART_FILL } else { &icons::HEART }, 16.0).color(if starred { t.accent } else { t.text }))
 }
 
@@ -60,10 +61,10 @@ fn heart_button(key: &str, starred: bool, t: &Theme) -> El {
 fn download_button(s: &App, key: &str, id: &str, playlist: bool, t: &Theme) -> El {
     let list = if playlist { s.offline.index.playlists.iter().find(|l| l.id == id) } else { s.offline.index.albums.iter().find(|l| l.id == id) };
     let (ic, color, label) = match list {
-        None => (&icons::DOWNLOAD, t.text, "Download".to_string()),
+        None => (&icons::DOWNLOAD, t.text, tr("Download").to_string()),
         Some(l) => {
             let (have, all) = s.offline.progress(l);
-            if have >= all { (&icons::DOWNLOADED, t.accent, "Downloaded · click to remove".to_string()) } else { (&icons::DOWNLOAD, t.accent, format!("Downloading: {have} of {all}")) }
+            if have >= all { (&icons::DOWNLOADED, t.accent, tr("Downloaded · click to remove").to_string()) } else { (&icons::DOWNLOAD, t.accent, trf("Downloading: {have} of {all}", &[("have", &have), ("all", &all)])) }
         }
     };
     let id = id.to_string();
@@ -82,7 +83,7 @@ fn download_button(s: &App, key: &str, id: &str, playlist: bool, t: &Theme) -> E
 }
 
 fn round_more(key: &str, t: &Theme) -> El {
-    el().key(key).size(36.0, 36.0).radius(18.0).center().fill(t.field).hover(t.hover).cursor(Cursor::Pointer).label("More").help("More").child(icon(&icons::MORE, 16.0).color(t.text))
+    el().key(key).size(36.0, 36.0).radius(18.0).center().fill(t.field).hover(t.hover).cursor(Cursor::Pointer).label(tr("More")).help(tr("More")).child(icon(&icons::MORE, 16.0).color(t.text))
 }
 
 pub fn album(s: &App, id: &str, t: &Theme, w: f32) -> El {
@@ -90,12 +91,12 @@ pub fn album(s: &App, id: &str, t: &Theme, w: f32) -> El {
     let a = match s.album_pages.get(id) {
         Some(Load::Ready(a)) => a,
         Some(Load::Failed(e)) => return widgets::error_box(t, e),
-        _ => return widgets::loading(t, "Loading…"),
+        _ => return widgets::loading(t, tr("Loading…")),
     };
     let cover_pt = if w > 900.0 { 232.0 } else { 180.0 };
     let starred = s.is_starred(&a.id, a.starred.is_some());
     let first = a.songs.first();
-    let caption = if a.songs.iter().all(|x| x.is_hi_res()) && !a.songs.is_empty() { "HI-RES ALBUM" } else { "ALBUM" };
+    let caption = if a.songs.iter().all(|x| x.is_hi_res()) && !a.songs.is_empty() { tr("HI-RES ALBUM") } else { tr("ALBUM") };
     let artist_id = a.artist_id.clone();
     let artist = text(a.artist.clone()).font(ty::HEADING).color(t.text).cursor(Cursor::Pointer).on_press(move |s: &mut App| s.navigate(Route::Artist(artist_id.clone())));
     let mut meta = vec![];
@@ -117,14 +118,14 @@ pub fn album(s: &App, id: &str, t: &Theme, w: f32) -> El {
     let buttons = row()
         .gap(10.0)
         .center_y()
-        .child(widgets::pill("album-play", "Play", Some(&icons::PLAY), true, t).on_press(move |s: &mut App| s.play_album(&pid, false)))
-        .child(widgets::pill("album-shuffle", "Shuffle", Some(&icons::SHUFFLE), false, t).on_press(move |s: &mut App| s.play_album(&sid, true)))
+        .child(widgets::pill("album-play", tr("Play"), Some(&icons::PLAY), true, t).on_press(move |s: &mut App| s.play_album(&pid, false)))
+        .child(widgets::pill("album-shuffle", tr("Shuffle"), Some(&icons::SHUFFLE), false, t).on_press(move |s: &mut App| s.play_album(&sid, true)))
         .child(heart_button("album-heart", starred, t).on_press(move |s: &mut App| s.toggle_star(StarKind::Album, &hid, starred)))
         .child(download_button(s, "album-download", &a.id, false, t))
         .child(round_more("album-more", t).on_press_tx(move |s: &mut App, tx: &mut Tx| widgets::album_menu(s, &mid, &martist, "album-more", tx)));
     // Drag the cover onto a playlist or the queue to add the whole album.
     let (dsongs, dname) = (a.songs.clone(), a.name.clone());
-    let cover = widgets::cover(s, &a.cover_art, cover_pt, 10.0, t).key("album-cover").cursor(Cursor::Grab).help("Drag to a playlist or the queue").on_drag(move |s: &mut App, d: &mut rune::Drag, tx: &mut Tx| {
+    let cover = widgets::cover(s, &a.cover_art, cover_pt, 10.0, t).key("album-cover").cursor(Cursor::Grab).help(tr("Drag to a playlist or the queue")).on_drag(move |s: &mut App, d: &mut rune::Drag, tx: &mut Tx| {
         let (songs, label) = (dsongs.clone(), dname.clone());
         s.on_drag_songs(d, tx, move |_| crate::app::drag::Dragging { songs, label, queue_id: None, playlist_row: None, at: [0.0, 0.0], target: None })
     });
@@ -134,7 +135,7 @@ pub fn album(s: &App, id: &str, t: &Theme, w: f32) -> El {
     for (i, song) in a.songs.iter().enumerate() {
         if discs.len() > 1 && (i == 0 || a.songs[i - 1].disc_number != song.disc_number) {
             list = list.child(
-                row().h(40.0).px(12.0).gap(10.0).center_y().mt(if i == 0 { 0.0 } else { 12.0 }).child(icon(&icons::ALBUM, 14.0).color(t.text3)).child(text(format!("Disc {}", song.disc_number.max(1))).font(ty::SMALL_STRONG).color(t.text2)),
+                row().h(40.0).px(12.0).gap(10.0).center_y().mt(if i == 0 { 0.0 } else { 12.0 }).child(icon(&icons::ALBUM, 14.0).color(t.text3)).child(text(trf("Disc {n}", &[("n", &song.disc_number.max(1))])).font(ty::SMALL_STRONG).color(t.text2)),
             );
         }
         let number = (song.track > 0).then_some(song.track).or(Some(i as u32 + 1));
@@ -146,7 +147,7 @@ pub fn album(s: &App, id: &str, t: &Theme, w: f32) -> El {
         if !more.is_empty() {
             let tiles = row().gap(TILE_GAP).px(PAGE_PAD).children(more.into_iter().map(|x| album_tile(s, x, 158.0, t, Some(if x.year > 0 { x.year.to_string() } else { String::new() }))));
             page = page.child(
-                col().w_full().pt(36.0).child(el().px(PAGE_PAD).child(widgets::section_title(&format!("More by {}", a.artist), None, t))).child(el().key("more-by").w_full().scroll_x().child(tiles)),
+                col().w_full().pt(36.0).child(el().px(PAGE_PAD).child(widgets::section_title(&trf("More by {artist}", &[("artist", &a.artist)]), None, t))).child(el().key("more-by").w_full().scroll_x().child(tiles)),
             );
         }
     }
@@ -174,7 +175,7 @@ pub fn artist(s: &App, id: &str, t: &Theme, w: f32) -> El {
     let page_data = match s.artist_pages.get(id) {
         Some(Load::Ready(a)) => a,
         Some(Load::Failed(e)) => return widgets::error_box(t, e),
-        _ => return widgets::loading(t, "Loading…"),
+        _ => return widgets::loading(t, tr("Loading…")),
     };
     let a = &page_data.artist;
     let starred = s.is_starred(&a.id, a.starred.is_some());
@@ -188,7 +189,7 @@ pub fn artist(s: &App, id: &str, t: &Theme, w: f32) -> El {
     };
     let songs_n: u32 = a.albums.iter().map(|x| x.song_count).sum();
     let lines = vec![
-        text(format!("{} albums · {} songs", a.albums.len(), songs_n)).font(ty::SMALL).color(t.text2),
+        text(trf("{albums} albums · {songs} songs", &[("albums", &a.albums.len()), ("songs", &songs_n)])).font(ty::SMALL).color(t.text2),
         widgets::rating_stars("artist-rating", &a.id, s.rating(&a.id, a.user_rating), t).mt(4.0),
     ];
     let (rid, rname, hid) = (a.id.clone(), a.name.clone(), a.id.clone());
@@ -196,15 +197,15 @@ pub fn artist(s: &App, id: &str, t: &Theme, w: f32) -> El {
     let buttons = row()
         .gap(10.0)
         .center_y()
-        .child(widgets::pill("artist-play", "Play", Some(&icons::PLAY), true, t).on_press(move |s: &mut App| {
+        .child(widgets::pill("artist-play", tr("Play"), Some(&icons::PLAY), true, t).on_press(move |s: &mut App| {
             let (songs, name) = s.list_songs(&ListRef::ArtistTop(top_id.clone()));
             s.play_songs(songs, 0, name, false);
         }))
-        .child(widgets::pill("artist-radio", "Radio", Some(&icons::RADIO), false, t).on_press(move |s: &mut App| s.artist_radio(&rid, &rname)))
+        .child(widgets::pill("artist-radio", tr("Radio"), Some(&icons::RADIO), false, t).on_press(move |s: &mut App| s.artist_radio(&rid, &rname)))
         .child(heart_button("artist-heart", starred, t).on_press(move |s: &mut App| s.toggle_star(StarKind::Artist, &hid, starred)));
-    let mut page = col().w_full().pb(48.0).child(hero(s, pic, "ARTIST", &a.name, lines, buttons, &cover_id, t));
+    let mut page = col().w_full().pb(48.0).child(hero(s, pic, tr("ARTIST"), &a.name, lines, buttons, &cover_id, t));
     if !page_data.top.is_empty() {
-        let mut list = col().px(PAGE_PAD).pb(30.0).child(widgets::section_title(if page_data.top_is_popular { "Top songs" } else { "Songs" }, None, t));
+        let mut list = col().px(PAGE_PAD).pb(30.0).child(widgets::section_title(if page_data.top_is_popular { tr("Top songs") } else { tr("Songs") }, None, t));
         for (i, song) in page_data.top.iter().take(5).enumerate() {
             list = list.child(track_row(s, song, RowCtx { list: ListRef::ArtistTop(a.id.clone()), index: i, number: Some(i as u32 + 1), show_cover: true, show_album: true, queue_id: None }, t, inner));
         }
@@ -216,16 +217,16 @@ pub fn artist(s: &App, id: &str, t: &Theme, w: f32) -> El {
         for chunk in a.albums.chunks(cols) {
             grid = grid.child(row().gap(TILE_GAP).children(chunk.iter().map(|x| album_tile(s, x, tile, t, Some(if x.year > 0 { x.year.to_string() } else { String::new() })))));
         }
-        page = page.child(col().px(PAGE_PAD).pb(30.0).child(widgets::section_title("Albums", None, t)).child(grid));
+        page = page.child(col().px(PAGE_PAD).pb(30.0).child(widgets::section_title(tr("Albums"), None, t)).child(grid));
     }
     if !page_data.info.similar.is_empty() {
         let tiles = row().gap(TILE_GAP).px(PAGE_PAD).children(page_data.info.similar.iter().filter(|x| !x.id.is_empty()).map(|x| artist_tile(s, x, 128.0, t)));
-        page = page.child(col().w_full().pb(30.0).child(el().px(PAGE_PAD).child(widgets::section_title("Similar artists", None, t))).child(el().key("similar").w_full().scroll_x().child(tiles)));
+        page = page.child(col().w_full().pb(30.0).child(el().px(PAGE_PAD).child(widgets::section_title(tr("Similar artists"), None, t))).child(el().key("similar").w_full().scroll_x().child(tiles)));
     }
     let bio = plain(&page_data.info.biography);
     if !bio.is_empty() {
         page = page.child(
-            col().px(PAGE_PAD).child(widgets::section_title("About", None, t)).child(text(bio).font(ty::BODY.lh(21.0)).color(t.text2).wrap().max_lines(6).max_w(760.0)),
+            col().px(PAGE_PAD).child(widgets::section_title(tr("About"), None, t)).child(text(bio).font(ty::BODY.lh(21.0)).color(t.text2).wrap().max_lines(6).max_w(760.0)),
         );
     }
     page
@@ -236,7 +237,7 @@ pub fn playlist(s: &App, id: &str, t: &Theme, w: f32) -> El {
     let p = match s.playlist_pages.get(id) {
         Some(Load::Ready(p)) => p,
         Some(Load::Failed(e)) => return widgets::error_box(t, e),
-        _ => return widgets::loading(t, "Loading…"),
+        _ => return widgets::loading(t, tr("Loading…")),
     };
     let cover_pt = if w > 900.0 { 232.0 } else { 180.0 };
     let cover = if p.cover_art.is_empty() {
@@ -263,33 +264,33 @@ pub fn playlist(s: &App, id: &str, t: &Theme, w: f32) -> El {
         None => text(p.name.clone()).font(ty::HERO).color(t.text).max_lines(2),
     };
     let smart = p.is_smart(&s.settings.user);
-    let caption = if smart { "SMART PLAYLIST" } else { "PLAYLIST" };
+    let caption = if smart { tr("SMART PLAYLIST") } else { tr("PLAYLIST") };
     let mut info = col().grow(1.0).min_w(0.0).gap(6.0).justify_end().child(text(caption).font(ty::CAPTION).color(t.text2)).child(title);
     if !p.comment.is_empty() {
         info = info.child(text(p.comment.clone()).font(ty::BODY).color(t.text2).max_lines(2));
     }
-    let owner = if p.owner.is_empty() || p.owner == s.settings.user { "You".to_string() } else { p.owner.clone() };
-    info = info.child(text(format!("{owner} · {}", widgets::summary(p.song_count.max(p.songs.len() as u32), p.duration))).font(ty::SMALL).color(t.text2));
+    let owner = if p.owner.is_empty() || p.owner == s.settings.user { tr("You").to_string() } else { p.owner.clone() };
+    info = info.child(text(trf("{owner} · {summary}", &[("owner", &owner), ("summary", &widgets::summary(p.song_count.max(p.songs.len() as u32), p.duration))])).font(ty::SMALL).color(t.text2));
     if smart {
         info = info.child(
             row()
                 .gap(6.0)
                 .center_y()
                 .child(icon(&icons::SMART, 13.0).color(t.accent))
-                .child(text("Updates by itself from rules on the server. Its songs can't be edited here.").font(ty::SMALL).color(t.text3).wrap().max_w(460.0)),
+                .child(text(tr("Updates by itself from rules on the server. Its songs can't be edited here.")).font(ty::SMALL).color(t.text3).wrap().max_w(460.0)),
         );
     } else if !p.editable(&s.settings.user) {
-        info = info.child(text("Read-only: only its owner can change it.").font(ty::SMALL).color(t.text3));
+        info = info.child(text(tr("Read-only: only its owner can change it.")).font(ty::SMALL).color(t.text3));
     }
     let (play_id, shuf_id, more_id, more_name) = (p.id.clone(), p.id.clone(), p.id.clone(), p.name.clone());
     let buttons = row()
         .gap(10.0)
         .center_y()
-        .child(widgets::pill("pl-play", "Play", Some(&icons::PLAY), true, t).on_press(move |s: &mut App| {
+        .child(widgets::pill("pl-play", tr("Play"), Some(&icons::PLAY), true, t).on_press(move |s: &mut App| {
             let (songs, name) = s.list_songs(&ListRef::Playlist(play_id.clone()));
             s.play_songs(songs, 0, name, false);
         }))
-        .child(widgets::pill("pl-shuffle", "Shuffle", Some(&icons::SHUFFLE), false, t).on_press(move |s: &mut App| {
+        .child(widgets::pill("pl-shuffle", tr("Shuffle"), Some(&icons::SHUFFLE), false, t).on_press(move |s: &mut App| {
             let (songs, name) = s.list_songs(&ListRef::Playlist(shuf_id.clone()));
             s.play_songs(songs, 0, name, true);
         }))
@@ -302,7 +303,7 @@ pub fn playlist(s: &App, id: &str, t: &Theme, w: f32) -> El {
     let head = el().w_full().child(backdrop(s, &p.cover_art, 360.0, t)).child(row().w_full().px(PAGE_PAD).pt(16.0).pb(30.0).gap(28.0).items_end().child(cover.shadow(18.0, 44.0, t.shadow)).child(info));
     let mut page = col().w_full().pb(48.0).child(head);
     if p.songs.is_empty() {
-        return page.child(if smart { widgets::empty(t, "No songs match yet", "Its rules pick songs as your library grows.") } else { widgets::empty(t, "This playlist is empty", "Add songs from their ⋯ menu.") });
+        return page.child(if smart { widgets::empty(t, tr("No songs match yet"), tr("Its rules pick songs as your library grows.")) } else { widgets::empty(t, tr("This playlist is empty"), tr("Add songs from their ⋯ menu.")) });
     }
     let key = p.id.clone();
     let get = super::pages::song_getter(move |s: &App, i| s.playlist_pages.get(&key).and_then(Load::ready).and_then(|p| p.shown(i)));
@@ -324,8 +325,8 @@ fn sort_picker(id: &str, sort: ListSort, t: &Theme) -> El {
         .hover(t.hover)
         .cursor(Cursor::Pointer)
         .role("combobox")
-        .label("Sort songs")
-        .help("Sort the songs shown (the playlist itself keeps its order)")
+        .label(tr("Sort songs"))
+        .help(tr("Sort the songs shown (the playlist itself keeps its order)"))
         .on_press_tx(move |_: &mut App, tx: &mut Tx| {
             let items = SongSort::ALL.map(|k| PopupItem::new(k.id(), k.label()).checked(k == sort.by));
             let id = id.clone();
@@ -343,7 +344,7 @@ fn sort_picker(id: &str, sort: ListSort, t: &Theme) -> El {
 /// Shows the songs back to front (the view only).
 fn reverse_button(id: &str, sort: ListSort, t: &Theme) -> El {
     let id = id.to_string();
-    let label = if sort.reverse { "Reversed: show in order" } else { "Reverse the order" };
+    let label = if sort.reverse { tr("Reversed: show in order") } else { tr("Reverse the order") };
     el().key("pl-reverse")
         .size(36.0, 36.0)
         .radius(18.0)
@@ -365,13 +366,13 @@ fn reverse_button(id: &str, sort: ListSort, t: &Theme) -> El {
 pub fn playlist_menu(s: &mut App, id: &str, name: &str, anchor: impl Into<rune::PopupAnchor>, tx: &mut Tx) {
     let editable = s.playlist_editable(id);
     let mut menu = PopupMenu::new()
-        .item(PopupItem::new("next", "Add to Front of Queue"))
-        .item(PopupItem::new("queue", "Add to End of Queue"))
+        .item(PopupItem::new("next", tr("Add to Front of Queue")))
+        .item(PopupItem::new("queue", tr("Add to End of Queue")))
         .separator()
-        .item(PopupItem::new("download", if s.offline.has_playlist(id) { "Remove Download" } else { "Download" }))
-        .item(PopupItem::new("share", "Copy Share Link"));
+        .item(PopupItem::new("download", if s.offline.has_playlist(id) { tr("Remove Download") } else { tr("Download") }))
+        .item(PopupItem::new("share", tr("Copy Share Link")));
     if editable {
-        menu = menu.separator().item(PopupItem::new("rename", "Rename…")).item(PopupItem::new("delete", format!("Delete “{name}”")));
+        menu = menu.separator().item(PopupItem::new("rename", tr("Rename…"))).item(PopupItem::new("delete", trf("Delete “{name}”", &[("name", &name)])));
     }
     let id = id.to_string();
     let name = name.to_string();
@@ -402,7 +403,7 @@ pub fn playlist_menu(s: &mut App, id: &str, name: &str, anchor: impl Into<rune::
 pub fn genre(s: &App, g: &str, t: &Theme, w: f32) -> El {
     let inner = w - PAGE_PAD * 2.0;
     let name = g.to_string();
-    let shuffle = widgets::pill("genre-shuffle", "Shuffle", Some(&icons::SHUFFLE), true, t).on_press(move |s: &mut App| {
+    let shuffle = widgets::pill("genre-shuffle", tr("Shuffle"), Some(&icons::SHUFFLE), true, t).on_press(move |s: &mut App| {
         let g = name.clone();
         let label = name.clone();
         s.fetch(move |c| c.random_songs(150, Some(&g)), move |s, r| match r {
@@ -415,10 +416,10 @@ pub fn genre(s: &App, g: &str, t: &Theme, w: f32) -> El {
         Some(Load::Ready(list)) => {
             let key = g.to_string();
             let get = super::pages::getter(move |s: &App| -> &[Album] { s.genre_pages.get(&key).and_then(Load::ready).map_or(&[], |v| v.as_slice()) });
-            page.child(page_header(g, Some(format!("{} albums", list.len())), Some(shuffle), t)).child(el().px(PAGE_PAD).child(album_grid("genre-grid", list.len(), inner, t, get, None)))
+            page.child(page_header(g, Some(trf("{n} albums", &[("n", &list.len())])), Some(shuffle), t)).child(el().px(PAGE_PAD).child(album_grid("genre-grid", list.len(), inner, t, get, None)))
         }
         Some(Load::Failed(e)) => page.child(page_header(g, None, None, t)).child(widgets::error_box(t, e)),
-        _ => page.child(page_header(g, None, None, t)).child(widgets::loading(t, "Loading…")),
+        _ => page.child(page_header(g, None, None, t)).child(widgets::loading(t, tr("Loading…"))),
     }
 }
 

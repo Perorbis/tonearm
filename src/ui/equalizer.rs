@@ -7,6 +7,7 @@ use super::icons;
 use super::theme::{PAGE_PAD, Theme, ty};
 use super::widgets;
 use crate::app::{App, Load};
+use crate::i18n::{tr, trf};
 use crate::config::{EqSettings, FilterKind};
 
 /// The response from 20 Hz to 20 kHz on a log axis, ±15 dB.
@@ -44,9 +45,9 @@ fn curve(eq: &EqSettings, w: f32, h: f32, t: &Theme) -> El {
 
 fn filter_line(f: &crate::config::EqFilter) -> String {
     let kind = match f.kind {
-        FilterKind::Peak => "Peak",
-        FilterKind::LowShelf => "Low shelf",
-        FilterKind::HighShelf => "High shelf",
+        FilterKind::Peak => tr("Peak"),
+        FilterKind::LowShelf => tr("Low shelf"),
+        FilterKind::HighShelf => tr("High shelf"),
     };
     let hz = if f.freq >= 1000.0 { format!("{:.1} kHz", f.freq / 1000.0) } else { format!("{:.0} Hz", f.freq) };
     format!("{kind}  {hz}  {:+.1} dB  Q {:.2}", f.gain, f.q)
@@ -60,13 +61,16 @@ pub fn view(s: &App, t: &Theme, w: f32) -> El {
         .w(inner)
         .justify_between()
         .center_y()
-        .child(col().gap(4.0).child(text("Headphone EQ").font(ty::DISPLAY).color(t.text)).child(
-            text("Corrects your headphones' frequency response with measurements from AutoEq. Off, every sample stays as it is in the file.").font(ty::SMALL.lh(17.0)).color(t.text3).wrap().w(inner - 80.0),
+        .child(col().gap(4.0).child(text(tr("Headphone EQ")).font(ty::DISPLAY).color(t.text)).child(
+            text(tr("Corrects your headphones' frequency response with measurements from AutoEq. Off, every sample stays as it is in the file.")).font(ty::SMALL.lh(17.0)).color(t.text3).wrap().w(inner - 80.0),
         ))
         .child(super::settings::switch("eq-on", on, t).on_press(|s: &mut App| s.toggle_eq()));
     let mut card = col().w(inner).padding(18.0).gap(12.0).radius(12.0).fill(t.field);
-    let title = if eq.name.is_empty() { "No preset".to_string() } else { eq.name.clone() };
-    let detail = if eq.filters.is_empty() { "Pick your headphones below, a built-in preset, or import a file.".to_string() } else { format!("Preamp {:+.1} dB · {} filters{}", eq.preamp, eq.filters.len(), if on { "" } else { " · off" }) };
+    let title = if eq.name.is_empty() { tr("No preset").to_string() } else { eq.name.clone() };
+    let detail = if eq.filters.is_empty() { tr("Pick your headphones below, a built-in preset, or import a file.").to_string() } else { {
+        let (preamp, n) = (format!("{:+.1}", eq.preamp), eq.filters.len());
+        if on { trf("Preamp {preamp} dB · {n} filters", &[("preamp", &preamp), ("n", &n)]) } else { trf("Preamp {preamp} dB · {n} filters · off", &[("preamp", &preamp), ("n", &n)]) }
+    } };
     card = card
         .child(col().gap(2.0).child(text(title).font(ty::HEADING).color(t.text)).child(text(detail).font(ty::SMALL).color(t.text3)))
         .child(curve(eq, inner - 36.0, 150.0, t));
@@ -76,8 +80,8 @@ pub fn view(s: &App, t: &Theme, w: f32) -> El {
     }
     let actions = row()
         .gap(8.0)
-        .child(widgets::pill("eq-import", "Import file…", None, false, t).on_press_tx(|_: &mut App, tx: &mut Tx| {
-            let opts = FileDialogOptions { title: "Import a parametric EQ".into(), ..Default::default() }.filter("Parametric EQ", &["txt"]);
+        .child(widgets::pill("eq-import", tr("Import file…"), None, false, t).on_press_tx(|_: &mut App, tx: &mut Tx| {
+            let opts = FileDialogOptions { title: tr("Import a parametric EQ").into(), ..Default::default() }.filter(tr("Parametric EQ"), &["txt"]);
             tx.open_file(opts, |s: &mut App, r, _| {
                 if let Ok(Some(p)) = r {
                     s.import_eq(&p);
@@ -87,7 +91,7 @@ pub fn view(s: &App, t: &Theme, w: f32) -> El {
         .child(if eq.filters.is_empty() {
             el()
         } else {
-            widgets::pill("eq-clear", "Clear preset", None, false, t).on_press(|s: &mut App| s.set_eq(EqSettings::default()))
+            widgets::pill("eq-clear", tr("Clear preset"), None, false, t).on_press(|s: &mut App| s.set_eq(EqSettings::default()))
         });
     let mut page = col()
         .w(inner)
@@ -101,21 +105,21 @@ pub fn view(s: &App, t: &Theme, w: f32) -> El {
                 .hover_group()
                 .on_press(|s: &mut App| s.go_back())
                 .child(icon(&icons::BACK, 13.0).color(t.text3))
-                .child(text("Settings").font(ty::SMALL_STRONG).color(t.text3).group_color(t.text)),
+                .child(text(tr("Settings")).font(ty::SMALL_STRONG).color(t.text3).group_color(t.text)),
         )
         .child(head)
         .child(card)
         .child(actions);
 
     // AutoEq: find the headphones.
-    page = page.child(text("YOUR HEADPHONES").font(ty::CAPTION).color(t.text3).mt(14.0));
+    page = page.child(text(tr("YOUR HEADPHONES")).font(ty::CAPTION).color(t.text3).mt(14.0));
     if let Some(b) = &s.eq_browser {
         let field = row().w(inner).h(38.0).px(12.0).gap(8.0).center_y().radius(9.0).fill(t.field).focus_within_ring(2.0, 0.0, t.accent).child(icon(&icons::SEARCH, 14.0).color(t.text3)).child(
             text_input(&b.query, ty::BODY)
                 .key("eq-search")
                 .single_line()
                 .on_edit(|s: &mut App| &mut s.eq_browser.as_mut().expect("eq page").query)
-                .placeholder("Search 5,000+ headphones and earphones measured by AutoEq", t.text3)
+                .placeholder(tr("Search 5,000+ headphones and earphones measured by AutoEq"), t.text3)
                 .color(t.text)
                 .grow(1.0),
         );
@@ -124,9 +128,9 @@ pub fn view(s: &App, t: &Theme, w: f32) -> El {
             Load::Ready(_) => {
                 let found = s.eq_matches();
                 if b.query.text.trim().is_empty() {
-                    page = page.child(text("Type a model, such as “HD 600” or “AirPods Pro”.").font(ty::SMALL).color(t.text3));
+                    page = page.child(text(tr("Type a model, such as “HD 600” or “AirPods Pro”.")).font(ty::SMALL).color(t.text3));
                 } else if found.is_empty() {
-                    page = page.child(text("No measurements match. Try fewer words.").font(ty::SMALL).color(t.text3));
+                    page = page.child(text(tr("No measurements match. Try fewer words.")).font(ty::SMALL).color(t.text3));
                 }
                 let mut list = col().w(inner).gap(1.0);
                 for (i, p) in found.into_iter().enumerate() {
@@ -145,17 +149,17 @@ pub fn view(s: &App, t: &Theme, w: f32) -> El {
                             .hover(t.hover)
                             .cursor(Cursor::Pointer)
                             .on_press(move |s: &mut App| s.pick_profile(p.clone()))
-                            .child(col().grow(1.0).min_w(0.0).child(text(name).font(ty::BODY_STRONG).color(t.text).truncate()).child(text(format!("Measured by {source}")).font(ty::SMALL).color(t.text3).truncate())),
+                            .child(col().grow(1.0).min_w(0.0).child(text(name).font(ty::BODY_STRONG).color(t.text).truncate()).child(text(trf("Measured by {source}", &[("source", &source)])).font(ty::SMALL).color(t.text3).truncate())),
                     );
                 }
                 page = page.child(list);
             }
-            Load::Failed(e) => page = page.child(text(format!("Couldn't reach AutoEq: {e}")).font(ty::SMALL).color(t.danger).wrap().w(inner)),
-            _ => page = page.child(text("Loading AutoEq's list…").font(ty::SMALL).color(t.text3)),
+            Load::Failed(e) => page = page.child(text(trf("Couldn't reach AutoEq: {error}", &[("error", &e)])).font(ty::SMALL).color(t.danger).wrap().w(inner)),
+            _ => page = page.child(text(tr("Loading AutoEq's list…")).font(ty::SMALL).color(t.text3)),
         }
     }
 
-    page = page.child(text("BUILT-IN").font(ty::CAPTION).color(t.text3).mt(14.0));
+    page = page.child(text(tr("BUILT-IN")).font(ty::CAPTION).color(t.text3).mt(14.0));
     let mut chips = row().w(inner).gap(8.0).flex_wrap();
     for (i, p) in crate::audio::eq::built_in().into_iter().enumerate() {
         let current = eq.name == p.name;

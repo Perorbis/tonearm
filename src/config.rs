@@ -8,6 +8,7 @@ use std::sync::mpsc::{self, Sender};
 
 use serde::{Deserialize, Serialize};
 
+use crate::i18n::{tr, trf};
 use crate::subsonic::Credentials;
 
 pub const APP_ID: &str = "com.tonearm.player";
@@ -64,15 +65,15 @@ impl SongSort {
 
     pub fn label(self) -> &'static str {
         match self {
-            SongSort::Manual => "Playlist order",
-            SongSort::Title => "Title",
-            SongSort::Artist => "Artist",
-            SongSort::Album => "Album",
-            SongSort::Duration => "Duration",
-            SongSort::Year => "Year",
-            SongSort::Added => "Recently added",
-            SongSort::Plays => "Most played",
-            SongSort::Rating => "Rating",
+            SongSort::Manual => tr("Playlist order"),
+            SongSort::Title => tr("Title"),
+            SongSort::Artist => tr("Artist"),
+            SongSort::Album => tr("Album"),
+            SongSort::Duration => tr("Duration"),
+            SongSort::Year => tr("Year"),
+            SongSort::Added => tr("Recently added"),
+            SongSort::Plays => tr("Most played"),
+            SongSort::Rating => tr("Rating"),
         }
     }
 }
@@ -115,8 +116,8 @@ impl Codec {
     }
     pub fn label(self) -> &'static str {
         match self {
-            Codec::Opus => "Opus",
-            Codec::Mp3 => "MP3",
+            Codec::Opus => tr("Opus"),
+            Codec::Mp3 => tr("MP3"),
         }
     }
 }
@@ -141,7 +142,7 @@ impl Transcode {
     }
     /// "Opus 128 kbps".
     pub fn label(self) -> String {
-        format!("{} {} kbps", self.format.label(), self.bit_rate)
+        trf("{format} {bit_rate} kbps", &[("format", &self.format.label()), ("bit_rate", &self.bit_rate)])
     }
     /// About how much an hour of music costs, in MB.
     pub fn mb_per_hour(self) -> u32 {
@@ -166,7 +167,7 @@ impl Account {
     /// "alex on music.example.com".
     pub fn label(&self) -> String {
         let host = self.server.trim_start_matches("https://").trim_start_matches("http://").trim_end_matches('/');
-        format!("{} on {host}", self.user)
+        trf("{user} on {host}", &[("user", &self.user), ("host", &host)])
     }
     /// A short stable name for this account's files on disk (covers, downloads).
     pub fn tag(&self) -> String {

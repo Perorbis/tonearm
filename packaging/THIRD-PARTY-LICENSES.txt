@@ -96,6 +96,8 @@ fdeflate 0.3.7 (https://github.com/image-rs/fdeflate)
     Copyright (c) The image-rs Developers
 flate2 1.1.11 (https://github.com/rust-lang/flate2-rs)
     Copyright (c) 2014-2026 Alex Crichton
+flume 0.12.0 (https://github.com/zesterer/flume)
+    Copyright (c) Joshua Barretto
 font-types 0.12.7 (https://github.com/googlefonts/fontations)
     Copyright (c) 2019 Fontations Developers
 fontique 0.12.0 (https://github.com/linebender/parley)
@@ -108,6 +110,12 @@ foreign-types-shared 0.1.1 (https://github.com/sfackler/foreign-types)
     Copyright (c) 2017 The foreign-types Developers
 foreign-types-shared 0.3.1 (https://github.com/sfackler/foreign-types)
     Copyright (c) 2017 The foreign-types Developers
+futures-core 0.3.34 (https://github.com/rust-lang/futures-rs)
+    Copyright (c) 2016 Alex Crichton
+    Copyright (c) 2017 The Tokio Authors
+futures-sink 0.3.34 (https://github.com/rust-lang/futures-rs)
+    Copyright (c) 2016 Alex Crichton
+    Copyright (c) 2017 The Tokio Authors
 generic-array 0.14.7 (https://github.com/fizyk20/generic-array.git)
     Copyright (c) 2015 Bartłomiej Kamiński
 getrandom 0.3.4 (https://github.com/rust-random/getrandom)
@@ -133,6 +141,9 @@ http 1.5.0 (https://github.com/hyperium/http)
     Copyright (c) 2017 http-rs authors
 httparse 1.10.1 (https://github.com/seanmonstar/httparse)
     Copyright (c) 2015-2025 Sean McArthur
+if-addrs 0.15.0 (https://github.com/messense/if-addrs)
+    Copyright 2018 MaidSafe.net limited.
+    Copyright 2020 messense
 image 0.25.10 (https://github.com/image-rs/image)
     Copyright (c) The image-rs Developers
 image-webp 0.2.4 (https://github.com/image-rs/image-webp)
@@ -163,9 +174,13 @@ md-5 0.10.6 (https://github.com/RustCrypto/hashes)
     Copyright (c) 2006-2009 Graydon Hoare
     Copyright (c) 2009-2013 Mozilla Foundation
     Copyright (c) 2016 Artyom Pavlov
+mdns-sd 0.22.0 (https://github.com/keepsimple1/mdns-sd)
+    Copyright (c) 2021-2022, Han Xu, keepsimple@gmail.com
 memmap2 0.9.12 (https://github.com/RazrFalcon/memmap2-rs)
     Copyright (c) 2020 Yevhenii Reizner
     Copyright (c) 2015 Dan Burkert
+mio 1.2.5 (https://github.com/tokio-rs/mio)
+    Copyright (c) 2014 Carl Lerche and other MIO contributors
 naga 30.0.2 (https://github.com/gfx-rs/wgpu)
     Copyright (c) 2025 The gfx-rs developers
 naga-types 30.0.2 (https://github.com/gfx-rs/wgpu)
@@ -282,8 +297,14 @@ smallvec 1.16.5 (https://github.com/servo/rust-smallvec)
     Copyright (c) 2018 The Servo Project Developers
 smol_str 0.2.2 (https://github.com/rust-analyzer/smol_str)
     Copyright (c) Aleksey Kladov
+socket-pktinfo 0.4.2 (https://github.com/pixsper/socket-pktinfo)
+    Copyright (c) 2025 Pixsper
+socket2 0.6.5 (https://github.com/rust-lang/socket2)
+    Copyright (c) 2014 Alex Crichton
 souvlaki 0.8.3 (https://github.com/Sinono3/souvlaki)
     Copyright (c) 2021 Aldo Acevedo
+spin 0.9.9 (https://github.com/mvdnes/spin-rs.git)
+    Copyright (c) 2014 Mathijs van de Nes
 stable_deref_trait 1.2.1 (https://github.com/storyyeller/stable_deref_trait)
     Copyright (c) 2017 Robert Grosse
 static_assertions 1.1.0 (https://github.com/nvzqz/static-assertions-rs)
@@ -294,6 +315,8 @@ strict-num 0.1.1 (https://github.com/RazrFalcon/strict-num)
     Copyright (c) 2022 Yevhenii Reizner
 swash 0.2.10 (https://github.com/dfrg/swash)
     Copyright (c) 2020 Chad Brokaw
+sys-locale 0.3.2 (https://github.com/1Password/sys-locale)
+    Copyright (c) 2021 1Password
 taffy 0.15.1 (https://github.com/DioxusLabs/taffy)
     Copyright (c) Alice Cecile, Johnathan Kelley, Nico Burns
 tempfile 3.27.0 (https://github.com/Stebalien/tempfile)

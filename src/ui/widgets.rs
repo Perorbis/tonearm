@@ -1,6 +1,7 @@
 //! The pieces pages are built from: buttons, covers, tiles, track rows, sliders, badges and the
 //! song menu.
 
+use crate::i18n::{tr, trf};
 use rune::{Color, Cursor, Drag, El, Phase, PointerPress, PopupItem, PopupMenu, SurfaceFit, Transition, Tx, col, el, icon, row, text};
 
 use super::icons;
@@ -67,7 +68,7 @@ fn play_fab(key: String, t: &Theme) -> El {
         .hover(Color::WHITE.alpha(0.14))
         .cursor(Cursor::Pointer)
         .role("button")
-        .label("Play")
+        .label(tr("Play"))
         .child(icon(&icons::PLAY, 17.0).color(t.on_accent))
 }
 
@@ -197,13 +198,13 @@ impl App {
             ListRef::Album(id) => self.album_pages.get(id).and_then(Load::ready).map(|a| (a.songs.clone(), a.name.clone())).unwrap_or_default(),
             ListRef::Playlist(id) => self.playlist_pages.get(id).and_then(Load::ready).map(|p| (p.shown_songs(), p.name.clone())).unwrap_or_default(),
             ListRef::ArtistTop(id) => {
-                self.artist_pages.get(id).and_then(Load::ready).map(|a| (a.top.clone(), format!("{} · Top songs", a.artist.name))).unwrap_or_default()
+                self.artist_pages.get(id).and_then(Load::ready).map(|a| (a.top.clone(), trf("{artist} · Top songs", &[("artist", &a.artist.name)]))).unwrap_or_default()
             }
-            ListRef::Songs => (self.songs.items.clone(), "Songs".into()),
-            ListRef::Search => (self.found.as_ref().map(|f| f.songs.clone()).unwrap_or_default(), format!("Search · {}", self.search_query)),
-            ListRef::Favorites => (self.favorites.ready().map(|f| f.songs.clone()).unwrap_or_default(), "Favorites".into()),
+            ListRef::Songs => (self.songs.items.clone(), tr("Songs").into()),
+            ListRef::Search => (self.found.as_ref().map(|f| f.songs.clone()).unwrap_or_default(), trf("Search · {query}", &[("query", &self.search_query)])),
+            ListRef::Favorites => (self.favorites.ready().map(|f| f.songs.clone()).unwrap_or_default(), tr("Favorites").into()),
             ListRef::Queue => (self.queue.items().iter().map(|i| i.song.clone()).collect(), self.queue.source.clone()),
-            ListRef::History => (self.history_songs(), "History".into()),
+            ListRef::History => (self.history_songs(), tr("History").into()),
         }
     }
 
@@ -233,7 +234,7 @@ impl App {
                 s.album_pages.insert(a.id.clone(), Load::Ready(a));
                 s.play_songs(songs, 0, name, shuffle);
             }
-            Err(e) => s.toast(format!("Couldn't load the album: {e}")),
+            Err(e) => s.toast(trf("Couldn't load the album: {e}", &[("e", &e)])),
         });
     }
 
@@ -251,7 +252,7 @@ impl App {
                 s.album_pages.insert(a.id.clone(), Load::Ready(a));
                 f(s, songs);
             }
-            Err(e) => s.toast(format!("Couldn't load the album: {e}")),
+            Err(e) => s.toast(trf("Couldn't load the album: {e}", &[("e", &e)])),
         });
     }
 }
@@ -300,7 +301,7 @@ pub fn track_row(s: &App, song: &Song, ctx: RowCtx, t: &Theme, w: f32) -> El {
         .hover(if on_cover { Color::BLACK.alpha(0.15) } else { t.hover })
         .cursor(Cursor::Pointer)
         .role("button")
-        .label(if playing { "Pause" } else { "Play" })
+        .label(if playing { tr("Pause") } else { tr("Play") })
         .group_opacity(0.0, 1.0)
         .on_press(move |s: &mut App| {
             if current {
@@ -334,7 +335,7 @@ pub fn track_row(s: &App, song: &Song, ctx: RowCtx, t: &Theme, w: f32) -> El {
         .absolute(0.0, (super::theme::ROW_H - 26.0) / 2.0)
         .center()
         .cursor(Cursor::Grab)
-        .label("Drag")
+        .label(tr("Drag"))
         .group_opacity(0.0, 0.7)
         .on_drag(move |s: &mut App, d: &mut rune::Drag, tx: &mut Tx| {
             let (song, ctx) = (gsong.clone(), gctx.clone());
@@ -396,8 +397,8 @@ pub fn track_row(s: &App, song: &Song, ctx: RowCtx, t: &Theme, w: f32) -> El {
     if w > 520.0 && ctx.queue_id.is_none() {
         let (first, last) = (song.clone(), song.clone());
         r = r
-            .child(row_button("queue-first", &icons::QUEUE_FIRST, "Add to Front of Queue", t).on_press(move |s: &mut App| s.play_next(vec![first.clone()])))
-            .child(row_button("queue-last", &icons::QUEUE_LAST, "Add to End of Queue", t).on_press(move |s: &mut App| s.add_to_queue(vec![last.clone()])));
+            .child(row_button("queue-first", &icons::QUEUE_FIRST, tr("Add to Front of Queue"), t).on_press(move |s: &mut App| s.play_next(vec![first.clone()])))
+            .child(row_button("queue-last", &icons::QUEUE_LAST, tr("Add to End of Queue"), t).on_press(move |s: &mut App| s.add_to_queue(vec![last.clone()])));
     }
     let star_id = id.clone();
     let heart = el()
@@ -407,7 +408,7 @@ pub fn track_row(s: &App, song: &Song, ctx: RowCtx, t: &Theme, w: f32) -> El {
         .radius(14.0)
         .hover(t.hover)
         .cursor(Cursor::Pointer)
-        .label(if starred { "Unfavorite" } else { "Favorite" })
+        .label(if starred { tr("Unfavorite") } else { tr("Favorite") })
         .on_press(move |s: &mut App| s.toggle_star(StarKind::Song, &star_id, starred))
         .child(icon(if starred { &icons::HEART_FILL } else { &icons::HEART }, 15.0).color(if starred { t.accent } else { t.text2 }));
     let heart = if starred { heart } else { heart.group_opacity(0.0, 1.0) };
@@ -420,7 +421,7 @@ pub fn track_row(s: &App, song: &Song, ctx: RowCtx, t: &Theme, w: f32) -> El {
         .radius(14.0)
         .hover(t.hover)
         .cursor(Cursor::Pointer)
-        .label("More")
+        .label(tr("More"))
         .group_opacity(0.0, 1.0)
         .on_press_tx(move |s: &mut App, tx: &mut Tx| {
             let key = match more_ctx.queue_id {
@@ -458,7 +459,7 @@ fn row_button(key: &str, ic: &'static rune::Icon, label: &str, t: &Theme) -> El 
 pub fn song_menu(s: &mut App, song: &Song, ctx: &RowCtx, anchor: impl Into<rune::PopupAnchor>, tx: &mut Tx) {
     let starred = s.is_starred(&song.id, song.is_starred());
     let rating = s.rating(&song.id, song.user_rating);
-    let mut lists = PopupMenu::new().item(PopupItem::new("pl-new", "New Playlist…")).separator();
+    let mut lists = PopupMenu::new().item(PopupItem::new("pl-new", tr("New Playlist…"))).separator();
     if let Some(pls) = s.playlists.ready() {
         for p in pls.iter().filter(|p| p.editable(&s.settings.user)) {
             lists = lists.item(PopupItem::new(format!("pl:{}", p.id), p.name.clone()));
@@ -466,32 +467,32 @@ pub fn song_menu(s: &mut App, song: &Song, ctx: &RowCtx, anchor: impl Into<rune:
     }
     let mut stars = PopupMenu::new();
     for n in 0..=5u8 {
-        let label = if n == 0 { "No rating".to_string() } else { "★".repeat(n as usize) };
+        let label = if n == 0 { tr("No rating").to_string() } else { "★".repeat(n as usize) };
         stars = stars.item(PopupItem::new(format!("rate:{n}"), label).checked(rating == n));
     }
     let in_queue = ctx.queue_id.is_some();
     let mut menu = PopupMenu::new()
-        .item(PopupItem::new("play", "Play"))
-        .item(PopupItem::new("next", if in_queue { "Move to Front of Queue" } else { "Add to Front of Queue" }))
-        .item(PopupItem::new("queue", if in_queue { "Move to End of Queue" } else { "Add to End of Queue" }))
+        .item(PopupItem::new("play", tr("Play")))
+        .item(PopupItem::new("next", if in_queue { tr("Move to Front of Queue") } else { tr("Add to Front of Queue") }))
+        .item(PopupItem::new("queue", if in_queue { tr("Move to End of Queue") } else { tr("Add to End of Queue") }))
         .separator()
-        .item(PopupItem::new("radio", "Start Radio"))
+        .item(PopupItem::new("radio", tr("Start Radio")))
         .separator()
-        .item(PopupItem::new("album", "Go to Album").enabled(!song.album_id.is_empty()))
-        .item(PopupItem::new("artist", "Go to Artist").enabled(!song.artist_id.is_empty()))
+        .item(PopupItem::new("album", tr("Go to Album")).enabled(!song.album_id.is_empty()))
+        .item(PopupItem::new("artist", tr("Go to Artist")).enabled(!song.artist_id.is_empty()))
         .separator()
-        .submenu("Add to Playlist", lists)
-        .item(PopupItem::new("star", if starred { "Remove from Favorites" } else { "Add to Favorites" }))
-        .submenu("Rating", stars)
+        .submenu(tr("Add to Playlist"), lists)
+        .item(PopupItem::new("star", if starred { tr("Remove from Favorites") } else { tr("Add to Favorites") }))
+        .submenu(tr("Rating"), stars)
         .separator()
-        .item(PopupItem::new("share", "Copy Share Link"));
+        .item(PopupItem::new("share", tr("Copy Share Link")));
     if let ListRef::Playlist(p) = &ctx.list
         && s.playlist_editable(p)
     {
-        menu = menu.separator().item(PopupItem::new("remove-pl", "Remove from Playlist"));
+        menu = menu.separator().item(PopupItem::new("remove-pl", tr("Remove from Playlist")));
     }
     if ctx.queue_id.is_some() {
-        menu = menu.separator().item(PopupItem::new("remove-q", "Remove from Queue"));
+        menu = menu.separator().item(PopupItem::new("remove-q", tr("Remove from Queue")));
     }
     let song = song.clone();
     let ctx = ctx.clone();
@@ -538,7 +539,7 @@ pub fn song_menu(s: &mut App, song: &Song, ctx: &RowCtx, anchor: impl Into<rune:
 
 /// The album menu, from a tile or a header.
 pub fn album_menu(s: &mut App, id: &str, artist_id: &str, anchor: impl Into<rune::PopupAnchor>, tx: &mut Tx) {
-    let mut lists = PopupMenu::new().item(PopupItem::new("pl-new", "New Playlist…")).separator();
+    let mut lists = PopupMenu::new().item(PopupItem::new("pl-new", tr("New Playlist…"))).separator();
     if let Some(pls) = s.playlists.ready() {
         for p in pls.iter().filter(|p| p.editable(&s.settings.user)) {
             lists = lists.item(PopupItem::new(format!("pl:{}", p.id), p.name.clone()));
@@ -548,22 +549,22 @@ pub fn album_menu(s: &mut App, id: &str, artist_id: &str, anchor: impl Into<rune
     let rating = s.rating(id, server_rating);
     let mut stars = PopupMenu::new();
     for n in 0..=5u8 {
-        let label = if n == 0 { "No rating".to_string() } else { "★".repeat(n as usize) };
+        let label = if n == 0 { tr("No rating").to_string() } else { "★".repeat(n as usize) };
         stars = stars.item(PopupItem::new(format!("rate:{n}"), label).checked(rating == n));
     }
     let menu = PopupMenu::new()
-        .item(PopupItem::new("play", "Play"))
-        .item(PopupItem::new("shuffle", "Shuffle"))
-        .item(PopupItem::new("next", "Add to Front of Queue"))
-        .item(PopupItem::new("queue", "Add to End of Queue"))
+        .item(PopupItem::new("play", tr("Play")))
+        .item(PopupItem::new("shuffle", tr("Shuffle")))
+        .item(PopupItem::new("next", tr("Add to Front of Queue")))
+        .item(PopupItem::new("queue", tr("Add to End of Queue")))
         .separator()
-        .item(PopupItem::new("radio", "Start Radio"))
-        .item(PopupItem::new("artist", "Go to Artist").enabled(!artist_id.is_empty()))
+        .item(PopupItem::new("radio", tr("Start Radio")))
+        .item(PopupItem::new("artist", tr("Go to Artist")).enabled(!artist_id.is_empty()))
         .separator()
-        .submenu("Add to Playlist", lists)
-        .submenu("Rating", stars)
-        .item(PopupItem::new("download", if s.offline.has_album(id) { "Remove Download" } else { "Download" }))
-        .item(PopupItem::new("share", "Copy Share Link"));
+        .submenu(tr("Add to Playlist"), lists)
+        .submenu(tr("Rating"), stars)
+        .item(PopupItem::new("download", if s.offline.has_album(id) { tr("Remove Download") } else { tr("Download") }))
+        .item(PopupItem::new("share", tr("Copy Share Link")));
     let (id, artist_id) = (id.to_string(), artist_id.to_string());
     tx.popup_menu(menu, anchor, move |s: &mut App, picked, _| {
         let Some(pick) = picked else { return };
@@ -579,7 +580,7 @@ pub fn album_menu(s: &mut App, id: &str, artist_id: &str, anchor: impl Into<rune
             }),
             "artist" => s.navigate(Route::Artist(artist_id.clone())),
             "share" => {
-                let name = s.album_pages.get(&id).and_then(Load::ready).map_or_else(|| "this album".to_string(), |a| a.name.clone());
+                let name = s.album_pages.get(&id).and_then(Load::ready).map_or_else(|| tr("this album").to_string(), |a| a.name.clone());
                 s.share(&id, &name)
             }
             "download" => s.toggle_album_download(&id),
@@ -597,7 +598,7 @@ pub fn album_menu(s: &mut App, id: &str, artist_id: &str, anchor: impl Into<rune
 
 /// Five stars to rate an album or artist (`id`) by; the lit star again clears the rating.
 pub fn rating_stars(key: &str, id: &str, rating: u8, t: &Theme) -> El {
-    let mut r = row().key(key).gap(2.0).center_y().role("group").label(if rating == 0 { "Not rated".to_string() } else { format!("Rated {rating} of 5") });
+    let mut r = row().key(key).gap(2.0).center_y().role("group").label(if rating == 0 { tr("Not rated").to_string() } else { trf("Rated {rating} of 5", &[("rating", &rating)]) });
     for n in 1..=5u8 {
         let lit = n <= rating;
         let id = id.to_string();
@@ -608,7 +609,7 @@ pub fn rating_stars(key: &str, id: &str, rating: u8, t: &Theme) -> El {
                 .cursor(Cursor::Pointer)
                 .role("button")
                 .label(format!("{n} stars"))
-                .help(if n == rating { "Clear the rating".to_string() } else { format!("Rate {n} of 5") })
+                .help(if n == rating { tr("Clear the rating").to_string() } else { trf("Rate {n} of 5", &[("n", &n)]) })
                 .hover_group()
                 .on_press(move |s: &mut App| s.set_rating(&id, if n == rating { 0 } else { n }))
                 .child(icon(if lit { &icons::STAR_FILL } else { &icons::STAR }, 15.0).color(if lit { t.accent } else { t.text3 }).group_color(if lit { t.accent } else { t.text })),
@@ -641,7 +642,7 @@ fn rune_motion_pulse() -> rune::LoopSpec {
 }
 
 pub fn error_box(t: &Theme, msg: &str) -> El {
-    col().w_full().py(60.0).gap(6.0).items_center().child(text("Something went wrong").font(ty::HEADING).color(t.text)).child(text(msg.to_string()).font(ty::SMALL).color(t.text3))
+    col().w_full().py(60.0).gap(6.0).items_center().child(text(tr("Something went wrong")).font(ty::HEADING).color(t.text)).child(text(msg.to_string()).font(ty::SMALL).color(t.text3))
 }
 
 pub fn empty(t: &Theme, title: &str, detail: &str) -> El {
@@ -650,7 +651,7 @@ pub fn empty(t: &Theme, title: &str, detail: &str) -> El {
 
 /// "12 songs, 48 min"
 pub fn summary(songs: u32, secs: u32) -> String {
-    let n = if songs == 1 { "1 song".to_string() } else { format!("{songs} songs") };
+    let n = if songs == 1 { tr("1 song").to_string() } else { trf("{songs} songs", &[("songs", &songs)]) };
     let m = secs / 60;
-    if m >= 60 { format!("{n}, {} hr {} min", m / 60, m % 60) } else { format!("{n}, {m} min") }
+    if m >= 60 { trf("{n}, {h} hr {m} min", &[("n", &n), ("h", &(m / 60)), ("m", &(m % 60))]) } else { trf("{n}, {m} min", &[("n", &n), ("m", &m)]) }
 }

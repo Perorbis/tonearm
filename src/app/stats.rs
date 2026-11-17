@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use super::{App, Load};
+use crate::i18n::trf;
 use crate::subsonic::{Album, AlbumListKind, Client};
 
 /// Albums asked for per page while counting.
@@ -135,7 +136,7 @@ impl App {
             s.stats_busy = false;
             match r {
                 Ok(st) => s.stats = Load::Ready(st),
-                Err(e) if matches!(s.stats, Load::Ready(_)) => s.toast(format!("Couldn't count the library: {e}")),
+                Err(e) if matches!(s.stats, Load::Ready(_)) => s.toast(trf("Couldn't count the library: {e}", &[("e", &e)])),
                 Err(e) => s.stats = Load::Failed(e),
             }
         });

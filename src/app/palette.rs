@@ -1,6 +1,7 @@
 //! Quick navigation (⌘K / Ctrl+K): type to jump to a page, a playlist, a server, an action,
 //! or an album, artist or song from the library.
 
+use crate::i18n::{tr, trf};
 use rune::{Latest, TextEdit};
 
 use super::{App, Route};
@@ -44,18 +45,18 @@ impl Item {
     /// What the row says, and what it says under it.
     pub fn text(&self) -> (String, String) {
         match self {
-            Item::Page(_, l) => (l.to_string(), "Go to".into()),
-            Item::Playlist(_, n) => (n.clone(), "Playlist".into()),
-            Item::Account(_, _, l) => (format!("Switch to {l}"), "Server".into()),
-            Item::Action(_, l) => (l.to_string(), "Action".into()),
-            Item::Album(a) => (a.name.clone(), format!("Album · {}", a.artist)),
-            Item::Artist(a) => (a.name.clone(), "Artist".into()),
-            Item::Song(s) => (s.title.clone(), format!("Song · {}", s.artist_line())),
+            Item::Page(_, l) => (tr(*l).to_string(), tr("Go to").into()),
+            Item::Playlist(_, n) => (n.clone(), tr("Playlist").into()),
+            Item::Account(_, _, l) => (trf("Switch to {label}", &[("label", &l)]), tr("Server").into()),
+            Item::Action(_, l) => (tr(*l).to_string(), tr("Action").into()),
+            Item::Album(a) => (a.name.clone(), trf("Album · {artist}", &[("artist", &a.artist)])),
+            Item::Artist(a) => (a.name.clone(), tr("Artist").into()),
+            Item::Song(s) => (s.title.clone(), trf("Song · {artist}", &[("artist", &s.artist_line())])),
         }
     }
 }
 
-const PAGES: [(Route, &str); 12] = [
+pub(crate) const PAGES: [(Route, &str); 12] = [
     (Route::Home, "Home"),
     (Route::Albums, "Albums"),
     (Route::Artists, "Artists"),
@@ -70,7 +71,7 @@ const PAGES: [(Route, &str); 12] = [
     (Route::Licenses, "Open-source licenses"),
 ];
 
-const ACTIONS: [(Action, &str); 13] = [
+pub(crate) const ACTIONS: [(Action, &str); 13] = [
     (Action::PlayPause, "Play / Pause"),
     (Action::Next, "Next song"),
     (Action::Previous, "Previous song"),
@@ -112,8 +113,9 @@ impl App {
         let Some(p) = &self.palette else { return Vec::new() };
         let words: Vec<String> = p.input.text.split_whitespace().map(str::to_lowercase).collect();
         let mut out = Vec::new();
+        // Typed in the language shown, or in English.
         for (r, l) in PAGES {
-            if matches(l, &words) {
+            if matches(&format!("{} {l}", tr(l)), &words) {
                 out.push(Item::Page(r, l));
             }
         }
@@ -124,13 +126,13 @@ impl App {
         }
         for a in &self.settings.accounts {
             let current = a.server == self.settings.server && a.user == self.settings.user;
-            if !current && !words.is_empty() && matches(&format!("switch server {}", a.label()), &words) {
+            if !current && !words.is_empty() && matches(&format!("{} switch server {}", tr("Switch server"), a.label()), &words) {
                 out.push(Item::Account(a.server.clone(), a.user.clone(), a.label()));
             }
         }
         if !words.is_empty() {
             for (a, l) in ACTIONS {
-                if matches(l, &words) {
+                if matches(&format!("{} {l}", tr(l)), &words) {
                     out.push(Item::Action(a, l));
                 }
             }

@@ -78,6 +78,8 @@ mod tests {
     /// Every string the code marks for translation, from the sources.
     fn keys() -> std::collections::BTreeSet<String> {
         let mut out = std::collections::BTreeSet::new();
+        // Shortcut labels are shown through `tr(sc.label)`, so they're listed here instead.
+        out.extend(crate::app::shortcuts::SHORTCUTS.iter().map(|s| s.label.to_string()));
         let mut stack = vec![std::path::PathBuf::from("src")];
         while let Some(dir) = stack.pop() {
             for e in std::fs::read_dir(dir).unwrap().flatten() {
@@ -114,6 +116,12 @@ mod tests {
                     }
                 }
             }
+        }
+        for (_, l) in crate::app::palette::PAGES {
+            out.insert(l.to_string());
+        }
+        for (_, l) in crate::app::palette::ACTIONS {
+            out.insert(l.to_string());
         }
         out
     }

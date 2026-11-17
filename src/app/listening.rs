@@ -2,6 +2,7 @@
 //! clearing it.
 
 use super::App;
+use crate::i18n::tr;
 
 impl App {
     /// Reads the history for the page (once per visit).
@@ -32,7 +33,7 @@ impl App {
 
     pub fn clear_history(&mut self) {
         self.history.clear();
-        self.toast("Listening history cleared");
+        self.toast(tr("Listening history cleared"));
     }
 
     pub fn set_history_enabled(&mut self, on: bool) {

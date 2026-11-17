@@ -9,6 +9,7 @@ use super::theme::{PAGE_PAD, TILE_GAP, Theme, ty};
 use super::widgets;
 use crate::app::stats::LibraryStats;
 use crate::app::{App, Load, Route};
+use crate::i18n::{tr, trf};
 
 /// 12345 as "12,345".
 fn group(n: u64) -> String {
@@ -24,19 +25,24 @@ fn group(n: u64) -> String {
 }
 
 /// "1 album", "3 albums".
-fn plural(n: usize, what: &str) -> String {
-    if n == 1 { format!("1 {what}") } else { format!("{} {what}s", group(n as u64)) }
+fn album_count(n: usize) -> String {
+    if n == 1 { tr("1 album").to_string() } else { trf("{n} albums", &[("n", &group(n as u64))]) }
+}
+
+/// "1 artist", "3 artists".
+fn artist_count(n: usize) -> String {
+    if n == 1 { tr("1 artist").to_string() } else { trf("{n} artists", &[("n", &group(n as u64))]) }
 }
 
 /// Seconds as "3 h 12 min", "45 min" or "20 s".
 fn fmt_listened(secs: f64) -> String {
     let s = secs.max(0.0) as u64;
     if s >= 3600 {
-        format!("{} h {} min", s / 3600, (s / 60) % 60)
+        trf("{h} h {min} min", &[("h", &(s / 3600)), ("min", &((s / 60) % 60))])
     } else if s >= 60 {
-        format!("{} min", s / 60)
+        trf("{min} min", &[("min", &(s / 60))])
     } else {
-        format!("{s} s")
+        trf("{s} s", &[("s", &s)])
     }
 }
 
@@ -94,15 +100,15 @@ fn bar_row(key: String, lead: Option<El>, label: String, sub: Option<String>, fr
 }
 
 fn top_albums(s: &App, st: &LibraryStats, w: f32, t: &Theme) -> El {
-    let mut c = col().w(w).child(section("Most played albums", t));
+    let mut c = col().w(w).child(section(tr("Most played albums"), t));
     let Some(max) = st.top_albums.first().map(|a| a.play_count.max(1)) else {
-        return c.child(text("Nothing played yet.").font(ty::BODY).color(t.text3));
+        return c.child(text(tr("Nothing played yet.")).font(ty::BODY).color(t.text3));
     };
     for a in &st.top_albums {
         let id = a.id.clone();
         let cover = widgets::cover(s, &a.cover_art, 36.0, 4.0, t);
         c = c.child(
-            bar_row(format!("top-album-{}", a.id), Some(cover), a.name.clone(), Some(a.artist.clone()), a.play_count as f32 / max as f32, format!("{} plays", group(a.play_count)), w, t)
+            bar_row(format!("top-album-{}", a.id), Some(cover), a.name.clone(), Some(a.artist.clone()), a.play_count as f32 / max as f32, trf("{n} plays", &[("n", &group(a.play_count))]), w, t)
                 .cursor(Cursor::Pointer)
                 .on_press(move |s: &mut App| s.navigate(Route::Album(id.clone()))),
         );
@@ -111,14 +117,14 @@ fn top_albums(s: &App, st: &LibraryStats, w: f32, t: &Theme) -> El {
 }
 
 fn top_artists(st: &LibraryStats, w: f32, t: &Theme) -> El {
-    let mut c = col().w(w).child(section("Most played artists", t));
+    let mut c = col().w(w).child(section(tr("Most played artists"), t));
     let Some(max) = st.top_artists.first().map(|a| a.plays.max(1)) else {
-        return c.child(text("Nothing played yet.").font(ty::BODY).color(t.text3));
+        return c.child(text(tr("Nothing played yet.")).font(ty::BODY).color(t.text3));
     };
     for a in &st.top_artists {
         let id = a.id.clone();
-        let albums = plural(a.albums as usize, "album");
-        let mut r = bar_row(format!("top-artist-{}", a.name), None, a.name.clone(), Some(albums), a.plays as f32 / max as f32, format!("{} plays", group(a.plays)), w, t);
+        let albums = album_count(a.albums as usize);
+        let mut r = bar_row(format!("top-artist-{}", a.name), None, a.name.clone(), Some(albums), a.plays as f32 / max as f32, trf("{n} plays", &[("n", &group(a.plays))]), w, t);
         if !id.is_empty() {
             r = r.cursor(Cursor::Pointer).on_press(move |s: &mut App| s.navigate(Route::Artist(id.clone())));
         }
@@ -128,10 +134,10 @@ fn top_artists(st: &LibraryStats, w: f32, t: &Theme) -> El {
 }
 
 fn decades(st: &LibraryStats, w: f32, t: &Theme) -> El {
-    let mut c = col().w(w).child(section("Albums by decade", t));
+    let mut c = col().w(w).child(section(tr("Albums by decade"), t));
     let max = st.decades.iter().map(|d| d.1).max().unwrap_or(0).max(1);
     if st.decades.is_empty() {
-        return c.child(text("No years in the tags.").font(ty::BODY).color(t.text3));
+        return c.child(text(tr("No years in the tags.")).font(ty::BODY).color(t.text3));
     }
     for (decade, n) in &st.decades {
         c = c.child(bar_row(format!("decade-{decade}"), None, format!("{decade}s"), None, *n as f32 / max as f32, group(*n as u64), w, t).h(32.0));
@@ -140,14 +146,14 @@ fn decades(st: &LibraryStats, w: f32, t: &Theme) -> El {
 }
 
 fn genres(st: &LibraryStats, w: f32, t: &Theme) -> El {
-    let mut c = col().w(w).child(section("Biggest genres", t));
+    let mut c = col().w(w).child(section(tr("Biggest genres"), t));
     let Some(max) = st.top_genres.first().map(|g| g.1.max(1)) else {
-        return c.child(text("No genres in the tags.").font(ty::BODY).color(t.text3));
+        return c.child(text(tr("No genres in the tags.")).font(ty::BODY).color(t.text3));
     };
     for (g, n) in &st.top_genres {
         let name = g.clone();
         c = c.child(
-            bar_row(format!("genre-stat-{g}"), None, g.clone(), None, *n as f32 / max as f32, format!("{} songs", group(u64::from(*n))), w, t)
+            bar_row(format!("genre-stat-{g}"), None, g.clone(), None, *n as f32 / max as f32, trf("{n} songs", &[("n", &group(u64::from(*n)))]), w, t)
                 .h(32.0)
                 .cursor(Cursor::Pointer)
                 .on_press(move |s: &mut App| s.navigate(Route::Genre(name.clone()))),
@@ -166,11 +172,11 @@ pub fn view(s: &App, t: &Theme, w: f32) -> El {
     let (cols, tw) = grid_dims(inner, 170.0);
     let wide = inner >= 900.0;
     let half = if wide { (inner - 48.0) / 2.0 } else { inner };
-    let refresh = widgets::icon_button("stats-refresh", &icons::REFRESH, 15.0, t.text2, t, "Count again").on_press(|s: &mut App| s.load_stats(true));
+    let refresh = widgets::icon_button("stats-refresh", &icons::REFRESH, 15.0, t.text2, t, tr("Count again")).on_press(|s: &mut App| s.load_stats(true));
     let detail = match &s.stats {
-        Load::Ready(_) if s.stats_busy => Some("Counting again…".to_string()),
-        Load::Ready(st) if st.partial => Some(format!("The first {} albums of your library", group(st.albums as u64))),
-        Load::Ready(_) => Some("Your library, from your server's play counts".to_string()),
+        Load::Ready(_) if s.stats_busy => Some(tr("Counting again…").to_string()),
+        Load::Ready(st) if st.partial => Some(trf("The first {n} albums of your library", &[("n", &group(st.albums as u64))])),
+        Load::Ready(_) => Some(tr("Your library, from your server's play counts").to_string()),
         _ => None,
     };
     let mut c = col().w(inner);
@@ -180,30 +186,30 @@ pub fn view(s: &App, t: &Theme, w: f32) -> El {
             let hours = st.seconds / 3600;
             let days = st.seconds as f64 / 86_400.0;
             let library = vec![
-                tile(group(st.albums as u64), "Albums", None, tw, t),
-                tile(group(st.artists as u64), "Artists", None, tw, t),
-                tile(group(st.songs), "Songs", None, tw, t),
-                tile(format!("{} h", group(hours)), "Total length", Some(format!("{days:.1} days of music")), tw, t),
-                tile(group(st.genres as u64), "Genres", None, tw, t),
-                tile(group(st.plays), "Plays", Some(format!("{} of {} albums played", group(st.played_albums as u64), group(st.albums as u64))), tw, t),
-                tile(group(st.favorites.0 as u64), "Favorite songs", Some(format!("{} · {}", plural(st.favorites.1, "album"), plural(st.favorites.2, "artist"))), tw, t),
+                tile(group(st.albums as u64), tr("Albums"), None, tw, t),
+                tile(group(st.artists as u64), tr("Artists"), None, tw, t),
+                tile(group(st.songs), tr("Songs"), None, tw, t),
+                tile(trf("{h} h", &[("h", &group(hours))]), tr("Total length"), Some(trf("{days} days of music", &[("days", &format!("{days:.1}"))])), tw, t),
+                tile(group(st.genres as u64), tr("Genres"), None, tw, t),
+                tile(group(st.plays), tr("Plays"), Some(trf("{played} of {total} albums played", &[("played", &group(st.played_albums as u64)), ("total", &group(st.albums as u64))])), tw, t),
+                tile(group(st.favorites.0 as u64), tr("Favorite songs"), Some(trf("{albums} · {artists}", &[("albums", &album_count(st.favorites.1)), ("artists", &artist_count(st.favorites.2))])), tw, t),
             ];
-            c = c.child(text("Library").font(ty::TITLE).color(t.text).mb(14.0)).child(tiles(library, cols));
+            c = c.child(text(tr("Library")).font(ty::TITLE).color(t.text).mb(14.0)).child(tiles(library, cols));
             c = c.child(pair(top_albums(s, st, half, t), top_artists(st, half, t), wide));
             c = c.child(pair(decades(st, half, t), genres(st, half, t), wide));
         }
         Load::Failed(e) => c = c.child(widgets::error_box(t, e)),
-        _ => c = c.child(widgets::loading(t, "Counting your library…")),
+        _ => c = c.child(widgets::loading(t, tr("Counting your library…"))),
     }
 
     let st = &s.player.status;
     let session = vec![
-        tile(group(u64::from(s.session.plays)), "Songs played", Some("Since Tonearm opened".into()), tw, t),
-        tile(fmt_listened(s.session.listened), "Listened", None, tw, t),
-        tile(fmt_bytes(crate::audio::source::received_bytes()), "Streamed", Some("From your server".into()), tw, t),
-        tile(group(st.underruns), "Stutters", Some(if st.underruns == 0 { "The sound never ran dry".into() } else { "Times the sound ran dry".into() }), tw, t),
+        tile(group(u64::from(s.session.plays)), tr("Songs played"), Some(tr("Since Tonearm opened").into()), tw, t),
+        tile(fmt_listened(s.session.listened), tr("Listened"), None, tw, t),
+        tile(fmt_bytes(crate::audio::source::received_bytes()), tr("Streamed"), Some(tr("From your server").into()), tw, t),
+        tile(group(st.underruns), tr("Stutters"), Some(if st.underruns == 0 { tr("The sound never ran dry").into() } else { tr("Times the sound ran dry").into() }), tw, t),
     ];
-    c = c.child(section("This session", t)).child(tiles(session, cols));
+    c = c.child(section(tr("This session"), t)).child(tiles(session, cols));
 
     let budget = s.settings.art_memory_mb;
     let art = s.art.memory_bytes() as u64;
@@ -211,17 +217,17 @@ pub fn view(s: &App, t: &Theme, w: f32) -> El {
         Load::Ready(st) => fmt_bytes(st.cover_disk),
         _ => "…".into(),
     };
-    let streams = if s.settings.stream_memory { "Memory" } else { "Disk" };
+    let streams = if s.settings.stream_memory { tr("Memory") } else { tr("Disk") };
     let ahead = s.settings.prefetch;
     let memory = vec![
-        tile(fmt_bytes(art), "Cover art in memory", Some(format!("{:.0}% of {} · {} covers", art as f64 * 100.0 / s.art.budget_bytes().max(1) as f64, fmt_mb(budget), s.art.entry_count())), tw, t),
-        tile(fmt_bytes(crate::audio::source::memory_bytes()), "Songs in memory", Some(format!("Songs stream to {}", streams.to_lowercase())), tw, t),
-        tile(if ahead == 1 { "1 song".into() } else { format!("{ahead} songs") }, "Downloaded ahead", Some("After the one playing".into()), tw, t),
-        tile(disk, "Cover cache on disk", Some("Covers fetched once, kept".into()), tw, t),
+        tile(fmt_bytes(art), tr("Cover art in memory"), Some(trf("{used}% of {budget} · {count} covers", &[("used", &format!("{:.0}", art as f64 * 100.0 / s.art.budget_bytes().max(1) as f64)), ("budget", &fmt_mb(budget)), ("count", &s.art.entry_count())])), tw, t),
+        tile(fmt_bytes(crate::audio::source::memory_bytes()), tr("Songs in memory"), Some(trf("Songs stream to {place}", &[("place", &streams.to_lowercase())])), tw, t),
+        tile(if ahead == 1 { tr("1 song").into() } else { trf("{n} songs", &[("n", &ahead)]) }, tr("Downloaded ahead"), Some(tr("After the one playing").into()), tw, t),
+        tile(disk, tr("Cover cache on disk"), Some(tr("Covers fetched once, kept").into()), tw, t),
     ];
-    c = c.child(section("Memory and storage", t)).child(tiles(memory, cols));
+    c = c.child(section(tr("Memory and storage"), t)).child(tiles(memory, cols));
 
-    col().w_full().pb(48.0).child(page_header("Statistics", detail, Some(refresh), t)).child(el().px(PAGE_PAD).child(c))
+    col().w_full().pb(48.0).child(page_header(tr("Statistics"), detail, Some(refresh), t)).child(el().px(PAGE_PAD).child(c))
 }
 
 #[cfg(test)]

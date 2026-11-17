@@ -11,6 +11,7 @@ use crate::app::playback::{BAR_H, BIG_BAR_H, fmt_time};
 use crate::app::{App, KNOB, Load, Progress, Route, SEEK_AREA_H};
 use crate::art;
 use crate::queue::Repeat;
+use crate::i18n::{tr, trf};
 use crate::subsonic::StarKind;
 
 fn transport_button(key: &str, ic: &'static rune::Icon, size: f32, color: Color, t: &Theme, label: &str, on: bool) -> El {
@@ -58,7 +59,7 @@ fn seek_bar(s: &App, key: &str, big: bool, t: &Theme) -> El {
         None if dur > 0.0 => knob_base.absolute(0.0, 0.0).live_rect(&progress.knob).group_opacity(0.0, 1.0),
         None => el(),
     };
-    let mut area = el().key(key.to_string()).h(SEEK_AREA_H).grow(1.0).center_y().cursor(Cursor::Pointer).hover_group().role("slider").label("Position");
+    let mut area = el().key(key.to_string()).h(SEEK_AREA_H).grow(1.0).center_y().cursor(Cursor::Pointer).hover_group().role("slider").label(tr("Position"));
     area = area
         .range_value(s.player.position, 0.0, dur.max(1.0))
         .on_drag(move |s: &mut App, d: &mut Drag, tx| {
@@ -109,7 +110,7 @@ fn transport(s: &App, t: &Theme, big: bool) -> El {
         .press(t.bg.alpha(0.2))
         .cursor(Cursor::Pointer)
         .role("button")
-        .label(if playing { "Pause" } else { "Play" })
+        .label(if playing { tr("Pause") } else { tr("Play") })
         .on_press(|s: &mut App| s.toggle_play())
         .child(icon(if playing { &icons::PAUSE } else { &icons::PLAY }, main * 0.44).color(t.bg));
     let small = if big { 20.0 } else { 15.0 };
@@ -118,12 +119,12 @@ fn transport(s: &App, t: &Theme, big: bool) -> El {
         .gap(if big { 22.0 } else { 10.0 })
         .center_y()
         .child(
-            transport_button(if big { "np-shuffle" } else { "shuffle" }, &icons::SHUFFLE, small, if shuffle { t.accent } else { t.text2 }, t, if shuffle { "Shuffle on" } else { "Shuffle off" }, shuffle)
+            transport_button(if big { "np-shuffle" } else { "shuffle" }, &icons::SHUFFLE, small, if shuffle { t.accent } else { t.text2 }, t, if shuffle { tr("Shuffle on") } else { tr("Shuffle off") }, shuffle)
                 .on_press(|s: &mut App| s.toggle_shuffle()),
         )
-        .child(widgets::icon_button(if big { "np-prev" } else { "prev" }, &icons::PREV, skip, ink, t, "Previous").on_press(|s: &mut App| s.previous()))
+        .child(widgets::icon_button(if big { "np-prev" } else { "prev" }, &icons::PREV, skip, ink, t, tr("Previous")).on_press(|s: &mut App| s.previous()))
         .child(play)
-        .child(widgets::icon_button(if big { "np-next" } else { "next" }, &icons::NEXT, skip, ink, t, "Next").on_press(|s: &mut App| s.next()))
+        .child(widgets::icon_button(if big { "np-next" } else { "next" }, &icons::NEXT, skip, ink, t, tr("Next")).on_press(|s: &mut App| s.next()))
         .child(
             transport_button(
                 if big { "np-repeat" } else { "repeat" },
@@ -149,7 +150,7 @@ pub fn signal_path(s: &App, t: &Theme) -> El {
     let eq = s.settings.eq.active();
     let perfect = st.token.is_some() && transcode.is_none() && !eq && st.bit_perfect(vol, rg);
     if s.player.loading {
-        return row().key("signal").gap(6.0).center_y().px(8.0).h(24.0).child(text("Loading…").font(ty::NUM).color(t.text3).looping(rune::LoopSpec::opacity(1.2, 0.0, 0.35, 1.0)));
+        return row().key("signal").gap(6.0).center_y().px(8.0).h(24.0).child(text(tr("Loading…")).font(ty::NUM).color(t.text3).looping(rune::LoopSpec::opacity(1.2, 0.0, 0.35, 1.0)));
     }
     if s.casting_remote() {
         let name = s.cast_name().unwrap_or("").to_string();
@@ -159,30 +160,31 @@ pub fn signal_path(s: &App, t: &Theme) -> El {
             .center_y()
             .px(8.0)
             .h(24.0)
-            .help(format!("{}\nPlaying on {name}: the speaker fetches the song from the server and decodes it itself.", song.quality_line()))
+            .help(format!("{}\n{}", song.quality_line(), trf("Playing on {name}: the speaker fetches the song from the server and decodes it itself.", &[("name", &name)])))
             .child(icon(&icons::CAST, 12.0).color(t.accent))
             .child(text(name).font(ty::SMALL_STRONG).color(t.accent).truncate().max_w(140.0));
     }
     let (dot, label) = if st.token.is_none() {
         (t.text3, String::new())
     } else if let Some(tc) = transcode {
-        (t.text3, format!("Transcoded by the server to {} (Settings → Streaming quality)", tc.label()))
+        (t.text3, trf("Transcoded by the server to {format} (Settings → Streaming quality)", &[("format", &tc.label())]))
     } else if eq {
-        (t.text3, format!("Headphone EQ: {}", if s.settings.eq.name.is_empty() { "on" } else { &s.settings.eq.name }))
+        let name: &str = if s.settings.eq.name.is_empty() { tr("on") } else { &s.settings.eq.name };
+        (t.text3, trf("Headphone EQ: {name}", &[("name", &name)]))
     } else if perfect {
-        (t.good, "Bit-perfect".to_string())
+        (t.good, tr("Bit-perfect").to_string())
     } else if st.resampling {
-        (t.text3, format!("Resampled to {} kHz", st.output_rate as f32 / 1000.0))
+        (t.text3, trf("Resampled to {rate} kHz", &[("rate", &(st.output_rate as f32 / 1000.0))]))
     } else if vol < 0.999 {
-        (t.text3, "Volume below 100%".to_string())
+        (t.text3, tr("Volume below 100%").to_string())
     } else if rg {
-        (t.text3, "ReplayGain applied".to_string())
+        (t.text3, tr("ReplayGain applied").to_string())
     } else {
         (t.text3, String::new())
     };
     let mut detail = song.quality_line();
     if st.output_rate > 0 && !st.device.is_empty() {
-        detail = format!("{detail}\nOutput: {} at {} Hz, {} ch", st.device, st.output_rate, st.output_channels);
+        detail = format!("{detail}\n{}", trf("Output: {device} at {rate} Hz, {channels} ch", &[("device", &st.device), ("rate", &st.output_rate), ("channels", &st.output_channels)]));
     }
     if !label.is_empty() {
         detail = format!("{detail}\n{label}");
@@ -217,8 +219,8 @@ fn volume(s: &App, t: &Theme, slider_w: f32) -> El {
     row()
         .gap(4.0)
         .center_y()
-        .child(widgets::icon_button("mute", ic, 15.0, t.text2, t, if s.player.muted { "Unmute" } else { "Mute" }).on_press(|s: &mut App| s.toggle_mute()))
-        .child(widgets::slider("volume", v, slider_w, t, "Volume", |s: &mut App, v, done| s.set_volume(v, done)))
+        .child(widgets::icon_button("mute", ic, 15.0, t.text2, t, if s.player.muted { tr("Unmute") } else { tr("Mute") }).on_press(|s: &mut App| s.toggle_mute()))
+        .child(widgets::slider("volume", v, slider_w, t, tr("Volume"), |s: &mut App, v, done| s.set_volume(v, done)))
 }
 
 pub fn player_bar(s: &App, t: &Theme, w: f32) -> El {
@@ -237,7 +239,7 @@ pub fn player_bar(s: &App, t: &Theme, w: f32) -> El {
                     widgets::cover(s, &song.cover_art, 54.0, 6.0, t)
                         .key("bar-cover")
                         .cursor(Cursor::Pointer)
-                        .help("Now Playing")
+                        .help(tr("Now Playing"))
                         .on_press(|s: &mut App| s.now_playing = !s.now_playing),
                 )
                 .child(
@@ -253,11 +255,11 @@ pub fn player_bar(s: &App, t: &Theme, w: f32) -> El {
                         })),
                 )
                 .child(
-                    widgets::icon_button("bar-heart", if starred { &icons::HEART_FILL } else { &icons::HEART }, 15.0, if starred { t.accent } else { t.text2 }, t, if starred { "Unfavorite" } else { "Favorite" })
+                    widgets::icon_button("bar-heart", if starred { &icons::HEART_FILL } else { &icons::HEART }, 15.0, if starred { t.accent } else { t.text2 }, t, if starred { tr("Unfavorite") } else { tr("Favorite") })
                         .on_press(move |s: &mut App| s.toggle_star(StarKind::Song, &sid, starred)),
                 )
         }
-        None => row().gap(12.0).center_y().child(el().size(54.0, 54.0).radius(6.0).fill(t.field).center().child(icon(&icons::SONGS, 20.0).color(t.text3))).child(text("Nothing playing").font(ty::BODY).color(t.text3)),
+        None => row().gap(12.0).center_y().child(el().size(54.0, 54.0).radius(6.0).fill(t.field).center().child(icon(&icons::SONGS, 20.0).color(t.text3))).child(text(tr("Nothing playing")).font(ty::BODY).color(t.text3)),
     };
     // Narrow windows drop the format readout (Now Playing still shows it) and shorten the
     // volume slider before anything gets squeezed.
@@ -270,14 +272,14 @@ pub fn player_bar(s: &App, t: &Theme, w: f32) -> El {
     let right = right
         .child(sleep_button(s, t, side >= 300.0))
         .child(super::cast::button(s, t))
-        .child(widgets::icon_button("lyrics", &icons::LYRICS, 15.0, if s.show_lyrics && s.now_playing { t.accent } else { t.text2 }, t, "Lyrics").on_press(|s: &mut App| {
+        .child(widgets::icon_button("lyrics", &icons::LYRICS, 15.0, if s.show_lyrics && s.now_playing { t.accent } else { t.text2 }, t, tr("Lyrics")).on_press(|s: &mut App| {
             s.show_lyrics = !(s.show_lyrics && s.now_playing);
             s.now_playing = true;
             if let Some(id) = s.queue.current_item().map(|i| i.song.id.clone()) {
                 s.load_lyrics(&id);
             }
         }))
-        .child(widgets::icon_button("queue-toggle", &icons::QUEUE, 15.0, if s.show_queue { t.accent } else { t.text2 }, t, "Queue").on_press(|s: &mut App| {
+        .child(widgets::icon_button("queue-toggle", &icons::QUEUE, 15.0, if s.show_queue { t.accent } else { t.text2 }, t, tr("Queue")).on_press(|s: &mut App| {
             s.show_queue = !s.show_queue;
             s.settings.show_queue = s.show_queue;
             s.save_settings();
@@ -312,15 +314,15 @@ fn sleep_button(s: &App, t: &Theme, room: bool) -> El {
         .hover(t.hover)
         .cursor(Cursor::Pointer)
         .role("button")
-        .label("Sleep timer")
-        .help(label.clone().map_or("Sleep timer".to_string(), |l| format!("Sleep timer: {l}")))
+        .label(tr("Sleep timer"))
+        .help(label.clone().map_or(tr("Sleep timer").to_string(), |l| trf("Sleep timer: {label}", &[("label", &l)])))
         .on_press_tx(|s: &mut App, tx: &mut rune::Tx| {
             let mut menu = rune::PopupMenu::new();
-            for (id, l) in [("15", "15 minutes"), ("30", "30 minutes"), ("45", "45 minutes"), ("60", "1 hour"), ("90", "1½ hours"), ("song", "End of this song"), ("album", "End of this album")] {
+            for (id, l) in [("15", tr("15 minutes")), ("30", tr("30 minutes")), ("45", tr("45 minutes")), ("60", tr("1 hour")), ("90", tr("1½ hours")), ("song", tr("End of this song")), ("album", tr("End of this album"))] {
                 menu = menu.item(rune::PopupItem::new(id, l));
             }
             if s.sleep.is_some() {
-                menu = menu.separator().item(rune::PopupItem::new("off", "Turn off"));
+                menu = menu.separator().item(rune::PopupItem::new("off", tr("Turn off")));
             }
             tx.popup_menu(menu, "sleep", |s: &mut App, picked, _| match picked {
                 Some("off") => s.set_sleep(None),
@@ -347,7 +349,7 @@ fn sleep_button(s: &App, t: &Theme, room: bool) -> El {
 /// buttons), kept clear.
 pub fn now_playing(s: &App, t: &Theme, w: f32, h: f32, chrome: rune::ChromeInsets) -> El {
     let Some(item) = s.queue.current_item() else {
-        return col().key("now-playing").w_full().h_full().center().fill(t.bg).child(widgets::empty(t, "Nothing playing", "Pick an album or a song to start."));
+        return col().key("now-playing").w_full().h_full().center().fill(t.bg).child(widgets::empty(t, tr("Nothing playing"), tr("Pick an album or a song to start.")));
     };
     let song = &item.song;
     let tint = s.art.tint(&song.cover_art);
@@ -395,7 +397,7 @@ pub fn now_playing(s: &App, t: &Theme, w: f32, h: f32, chrome: rune::ChromeInset
                         })),
                 )
                 .child(
-                    widgets::icon_button("np-heart", if starred { &icons::HEART_FILL } else { &icons::HEART }, 20.0, if starred { t.accent } else { t.text2 }, t, "Favorite")
+                    widgets::icon_button("np-heart", if starred { &icons::HEART_FILL } else { &icons::HEART }, 20.0, if starred { t.accent } else { t.text2 }, t, tr("Favorite"))
                         .on_press(move |s: &mut App| s.toggle_star(StarKind::Song, &sid, starred)),
                 ),
         )
@@ -407,7 +409,7 @@ pub fn now_playing(s: &App, t: &Theme, w: f32, h: f32, chrome: rune::ChromeInset
         .child(row().w(info_w).justify_center().mt(if compact { 4.0 } else { 10.0 }).child(transport(s, t, true)))
         .child(row().w(info_w).justify_center().mt(if compact { 6.0 } else { 12.0 }).child(widgets::quality_badge(song, t)))
         .child(match s.player.status.token.and_then(|tok| s.player.transcodes.get(&tok)) {
-            Some(tc) => row().w(info_w).justify_center().mt(4.0).child(text(format!("Streaming as {}", tc.label())).font(ty::SMALL).color(t.text3)),
+            Some(tc) => row().w(info_w).justify_center().mt(4.0).child(text(trf("Streaming as {format}", &[("format", &tc.label())])).font(ty::SMALL).color(t.text3)),
             None => el(),
         })
         .child(if s.cast.is_some() { row().w(info_w).justify_center().mt(8.0).child(super::cast::banner(s, t)) } else { el() });
@@ -424,11 +426,11 @@ pub fn now_playing(s: &App, t: &Theme, w: f32, h: f32, chrome: rune::ChromeInset
     if side_w >= 300.0 {
         stage = stage.child(if s.show_lyrics { lyrics_panel(s, t, side_w, h - 96.0) } else { up_next(s, t, side_w, h - 96.0) });
     }
-    let close = widgets::icon_button("np-close", &icons::CHEVRON_DOWN, 20.0, t.text2, t, "Close Now Playing").on_press(|s: &mut App| s.now_playing = false);
+    let close = widgets::icon_button("np-close", &icons::CHEVRON_DOWN, 20.0, t.text2, t, tr("Close Now Playing")).on_press(|s: &mut App| s.now_playing = false);
     let tabs = row()
         .gap(6.0)
-        .child(widgets::pill("np-tab-next", "Up Next", None, !s.show_lyrics, t).on_press(|s: &mut App| s.show_lyrics = false))
-        .child(widgets::pill("np-tab-lyrics", "Lyrics", None, s.show_lyrics, t).on_press(|s: &mut App| {
+        .child(widgets::pill("np-tab-next", tr("Up Next"), None, !s.show_lyrics, t).on_press(|s: &mut App| s.show_lyrics = false))
+        .child(widgets::pill("np-tab-lyrics", tr("Lyrics"), None, s.show_lyrics, t).on_press(|s: &mut App| {
             s.show_lyrics = true;
             if let Some(id) = s.queue.current_item().map(|i| i.song.id.clone()) {
                 s.load_lyrics(&id);
@@ -449,17 +451,17 @@ pub fn now_playing(s: &App, t: &Theme, w: f32, h: f32, chrome: rune::ChromeInset
 fn up_next(s: &App, t: &Theme, w: f32, h: f32) -> El {
     let upcoming = s.queue.upcoming();
     let mut c = col().w(w).max_h(h).gap(2.0).child(
-        row().w(w).justify_between().center_y().mb(10.0).child(text("Up Next").font(ty::TITLE).color(t.text)).child(text(s.queue.source.clone()).font(ty::SMALL).color(t.text3).truncate().max_w(w * 0.5)),
+        row().w(w).justify_between().center_y().mb(10.0).child(text(tr("Up Next")).font(ty::TITLE).color(t.text)).child(text(s.queue.source.clone()).font(ty::SMALL).color(t.text3).truncate().max_w(w * 0.5)),
     );
     if upcoming.is_empty() {
-        return c.child(text("Nothing queued after this song.").font(ty::BODY).color(t.text3));
+        return c.child(text(tr("Nothing queued after this song.")).font(ty::BODY).color(t.text3));
     }
     let start = s.queue.current.map_or(0, |c| c + 1);
     for (k, item) in upcoming.iter().take(9).enumerate() {
         c = c.child(track_row(s, &item.song, RowCtx { list: ListRef::Queue, index: start + k, number: None, show_cover: true, show_album: false, queue_id: Some(item.id) }, t, w));
     }
     if upcoming.len() > 9 {
-        c = c.child(text(format!("and {} more", upcoming.len() - 9)).font(ty::SMALL).color(t.text3).mt(8.0).ml(12.0));
+        c = c.child(text(trf("and {count} more", &[("count", &(upcoming.len() - 9))])).font(ty::SMALL).color(t.text3).mt(8.0).ml(12.0));
     }
     c
 }
@@ -487,8 +489,8 @@ fn lyrics_panel(s: &App, t: &Theme, w: f32, h: f32) -> El {
             }
             col().key("lyrics-scroll").w(w).h(h).scroll(rune::ScrollSpec { stick_bottom: false }).scroll_edge_fade(40.0).child(c)
         }
-        Some(Load::Loading) | None => widgets::loading(t, "Loading lyrics…"),
-        _ => widgets::empty(t, "No lyrics", "The server has no lyrics for this song."),
+        Some(Load::Loading) | None => widgets::loading(t, tr("Loading lyrics…")),
+        _ => widgets::empty(t, tr("No lyrics"), tr("The server has no lyrics for this song.")),
     };
     col().w(w).child(body)
 }
@@ -499,9 +501,9 @@ pub fn queue_panel(s: &App, t: &Theme, chrome: rune::ChromeInsets) -> El {
     let w = QUEUE_W - 24.0;
     let items = s.queue.items();
     let under_caption = chrome.trailing > 0.0;
-    let mut head = row().w_full().px(20.0).pt(if under_caption { 6.0 } else { 18.0 }).pb(10.0).justify_between().center_y().child(text("Queue").font(ty::TITLE).color(t.text));
+    let mut head = row().w_full().px(20.0).pt(if under_caption { 6.0 } else { 18.0 }).pb(10.0).justify_between().center_y().child(text(tr("Queue")).font(ty::TITLE).color(t.text));
     if !s.queue.upcoming().is_empty() {
-        head = head.child(widgets::link("queue-clear", "Clear", t).on_press(|s: &mut App| s.clear_queue()));
+        head = head.child(widgets::link("queue-clear", tr("Clear"), t).on_press(|s: &mut App| s.clear_queue()));
     }
     let mut panel = col().key("queue-panel").w(QUEUE_W).h_full().fill(t.panel).border_sides([0.0, 0.0, 0.0, 1.0], t.line).transition(Transition::offset(40.0, 0.0).combined(Transition::opacity()));
     if under_caption {
@@ -510,10 +512,10 @@ pub fn queue_panel(s: &App, t: &Theme, chrome: rune::ChromeInsets) -> El {
     }
     let mut panel = panel.child(head);
     if items.is_empty() {
-        return panel.child(widgets::empty(t, "Queue is empty", "Songs you play show up here."));
+        return panel.child(widgets::empty(t, tr("Queue is empty"), tr("Songs you play show up here.")));
     }
     if !s.queue.source.is_empty() {
-        panel = panel.child(text(format!("Playing from {}", s.queue.source)).font(ty::SMALL).color(t.text3).px(20.0).pb(8.0).truncate());
+        panel = panel.child(text(trf("Playing from {source}", &[("source", &s.queue.source)])).font(ty::SMALL).color(t.text3).px(20.0).pb(8.0).truncate());
     }
     let tt = *t;
     let rows = col().key("queue-rows").w(w).growth(GrowthSpec::default()).virtual_rows(
@@ -522,7 +524,7 @@ pub fn queue_panel(s: &App, t: &Theme, chrome: rune::ChromeInsets) -> El {
         |s: &App, i| Cow::Owned(format!("q{}", s.queue.items().get(i).map_or(0, |x| x.id))),
         move |s: &App, i| {
             let Some(item) = s.queue.items().get(i) else { return el() };
-            let label = if Some(i) == s.queue.current { Some("Now playing") } else if Some(i) == s.queue.current.map(|c| c + 1) { Some("Next up") } else { None };
+            let label = if Some(i) == s.queue.current { Some(tr("Now playing")) } else if Some(i) == s.queue.current.map(|c| c + 1) { Some(tr("Next up")) } else { None };
             let row_el = track_row(s, &item.song, RowCtx { list: ListRef::Queue, index: i, number: None, show_cover: true, show_album: false, queue_id: Some(item.id) }, &tt, w);
             let id = item.id;
             let row_el = row_el.on_double_press(move |s: &mut App| {

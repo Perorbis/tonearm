@@ -1,5 +1,6 @@
 //! Quick navigation's window: a field, and what matches under it.
 
+use crate::i18n::tr;
 use rune::{Color, Cursor, El, Key, KeyEvent, Tx, col, el, icon, row, text, text_input};
 
 use super::icons;
@@ -59,13 +60,13 @@ pub fn view(s: &App, t: &Theme, win_w: f32) -> El {
                     }
                     _ => false,
                 })
-                .placeholder("Go to a page, playlist, album, artist or song…", t.text3)
+                .placeholder(tr("Go to a page, playlist, album, artist or song…"), t.text3)
                 .color(t.text)
                 .grow(1.0),
         );
     let mut list = col().w_full().padding(6.0).gap(1.0);
     if items.is_empty() {
-        list = list.child(text("Nothing matches").font(ty::BODY).color(t.text3).px(12.0).py(14.0));
+        list = list.child(text(tr("Nothing matches")).font(ty::BODY).color(t.text3).px(12.0).py(14.0));
     }
     for (i, item) in items.iter().enumerate().take(18) {
         let (title, sub) = item.text();

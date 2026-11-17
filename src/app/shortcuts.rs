@@ -5,6 +5,7 @@
 use rune::{Chord, ChordKey, ChordMod, Key, KeyEvent, Tx};
 
 use super::{App, Route};
+use crate::i18n::trf;
 
 pub struct Shortcut {
     pub id: &'static str,
@@ -116,7 +117,7 @@ impl App {
             for other in taken {
                 let label = SHORTCUTS.iter().find(|s| s.id == other).map_or("", |s| s.label);
                 self.store_shortcut(other, None);
-                self.toast(format!("{} is no longer “{label}”", c.label()));
+                self.toast(trf("{chord} is no longer “{label}”", &[("chord", &c.label()), ("label", &label)]));
             }
         }
         self.store_shortcut(id, chord);
@@ -184,7 +185,12 @@ impl App {
                 if let Some(song) = self.queue.current_item().map(|i| i.song.clone()) {
                     let starred = self.is_starred(&song.id, song.is_starred());
                     self.toggle_star(crate::subsonic::StarKind::Song, &song.id, starred);
-                    self.toast(if starred { format!("Removed {} from Favorites", song.title) } else { format!("Added {} to Favorites", song.title) });
+                    let msg = if starred {
+                        trf("Removed {title} from Favorites", &[("title", &song.title)])
+                    } else {
+                        trf("Added {title} to Favorites", &[("title", &song.title)])
+                    };
+                    self.toast(msg);
                 }
             }
             "palette" => {

@@ -9,6 +9,7 @@ use rune::Tx;
 
 use super::App;
 use crate::audio::{Event, Status};
+use crate::i18n::{tr, trf};
 use crate::cast::{Cmd, Device, Discovery, Kind, Media, Remote, Update};
 
 pub struct Casting {
@@ -103,7 +104,7 @@ impl App {
     pub fn cast_to(&mut self, d: Device) {
         self.close_cast_picker();
         if d.needs_pairing {
-            self.toast(format!("{} asks for AirPlay 2 pairing or a password, which Tonearm can't do yet", d.name));
+            self.toast(trf("{name} asks for AirPlay 2 pairing or a password, which Tonearm can't do yet", &[("name", &d.name)]));
             return;
         }
         if self.cast.as_ref().is_some_and(|c| c.device.id == d.id) {
@@ -116,14 +117,14 @@ impl App {
         if d.kind == Kind::AirPlay {
             self.engine.set_device(Some(d.airplay_output()));
             self.cast = Some(Casting { device: d, remote: None, connected: true, status: Status::default() });
-            self.toast(format!("Playing on {name}"));
+            self.toast(trf("Playing on {name}", &[("name", &name)]));
             return;
         }
         self.engine.stop();
         let bus = self.bus.clone();
         let remote = Remote::connect(d.clone(), move |u| bus.send(Box::new(move |s: &mut App| s.on_cast(u))));
         self.cast = Some(Casting { device: d, remote: Some(remote), connected: false, status: Status::default() });
-        self.toast(format!("Connecting to {name}…"));
+        self.toast(trf("Connecting to {name}…", &[("name", &name)]));
         if self.queue.current_item().is_some() {
             self.play_current(at, playing);
         }
@@ -238,8 +239,8 @@ impl App {
             Update::Ended { token } => self.on_engine(Event::Ended { token }),
             Update::Failed { token, message } => self.on_engine(Event::Failed { token, message }),
             Update::Lost(message) => {
-                let name = self.cast_name().unwrap_or("the speaker").to_string();
-                self.toast(format!("Stopped casting to {name}: {message}"));
+                let name = self.cast_name().unwrap_or(tr("the speaker")).to_string();
+                self.toast(trf("Stopped casting to {name}: {message}", &[("name", &name), ("message", &message)]));
                 self.stop_cast(true);
             }
         }

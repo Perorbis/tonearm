@@ -2,6 +2,7 @@
 
 use super::{App, ArtistPage, Load, Route, Screen};
 use crate::config::{self, ListSort, SongSort};
+use crate::i18n::{tr, trf};
 use crate::subsonic::{AlbumListKind, Client, Credentials, Song, StarKind};
 
 const ALBUM_PAGE: u32 = 120;
@@ -29,7 +30,7 @@ impl App {
                 (Ok(server), Ok(user), Ok(pass)) => Some(Credentials::from_password(&server, &user, &pass)),
                 _ => config::load_credentials(&settings),
             };
-            let Some(creds) = creds else { return Err("Sign in to your server".to_string()) };
+            let Some(creds) = creds else { return Err(tr("Sign in to your server").to_string()) };
             let client = Client::new(creds);
             let name = client.ping().map_err(|e| e.to_string());
             Ok((client, name))
@@ -42,7 +43,7 @@ impl App {
                 s.offline_mode = true;
                 s.screen = Screen::Main;
                 s.route = Route::Downloads;
-                s.toast("Can't reach the server: playing your downloads");
+                s.toast(tr("Can't reach the server: playing your downloads"));
             }
             Ok((_, Err(e))) | Err(e) => {
                 s.screen = Screen::Login;
@@ -68,7 +69,7 @@ impl App {
         let user = self.login.user.text.trim().to_string();
         let pass = self.login.password.text.clone();
         if server.is_empty() || user.is_empty() {
-            self.login.error = Some("Enter your server's address and your username".into());
+            self.login.error = Some(tr("Enter your server's address and your username").into());
             return;
         }
         self.login.busy = true;
@@ -531,7 +532,7 @@ impl App {
             }
             Err(e) => {
                 s.starred.insert(key, current);
-                s.toast(format!("Couldn't update favorites: {e}"));
+                s.toast(trf("Couldn't update favorites: {e}", &[("e", &e)]));
             }
         });
     }
@@ -546,7 +547,7 @@ impl App {
                     Some(b) => s.ratings.insert(key, b),
                     None => s.ratings.remove(&key),
                 };
-                s.toast(format!("Couldn't rate: {e}"));
+                s.toast(trf("Couldn't rate: {e}", &[("e", &e)]));
             }
         });
     }
@@ -558,13 +559,13 @@ impl App {
         let id = playlist.to_string();
         self.fetch(move |c| c.add_to_playlist(&id, &ids), move |s, r| match r {
             Ok(()) => {
-                s.toast(if n == 1 { format!("Added to {name}") } else { format!("Added {n} songs to {name}") });
+                s.toast(if n == 1 { trf("Added to {name}", &[("name", &name)]) } else { trf("Added {n} songs to {name}", &[("n", &n), ("name", &name)]) });
                 s.load_playlists();
                 if let Some(pid) = s.playlist_pages.keys().find(|k| s.playlists.ready().is_some_and(|l| l.iter().any(|p| &p.id == *k && p.name == name))).cloned() {
                     s.load_playlist(&pid, true);
                 }
             }
-            Err(e) => s.toast(format!("Couldn't add to {name}: {e}")),
+            Err(e) => s.toast(trf("Couldn't add to {name}: {e}", &[("name", &name), ("e", &e)])),
         });
     }
 
@@ -583,7 +584,7 @@ impl App {
                 }
                 s.navigate(Route::Playlist(id));
             }
-            Err(e) => s.toast(format!("Couldn't create the playlist: {e}")),
+            Err(e) => s.toast(trf("Couldn't create the playlist: {e}", &[("e", &e)])),
         });
     }
 
@@ -602,7 +603,7 @@ impl App {
             }
         self.fetch(move |c| c.rename_playlist(&id, &name), |s, r| {
             if let Err(e) = r {
-                s.toast(format!("Couldn't rename: {e}"));
+                s.toast(trf("Couldn't rename: {e}", &[("e", &e)]));
             }
             s.load_playlists();
         });
@@ -618,10 +619,10 @@ impl App {
                     s.route = Route::Home;
                     s.back.retain(|r| *r != Route::Playlist(key.clone()));
                 }
-                s.toast("Playlist deleted");
+                s.toast(tr("Playlist deleted"));
                 s.load_playlists();
             }
-            Err(e) => s.toast(format!("Couldn't delete the playlist: {e}")),
+            Err(e) => s.toast(trf("Couldn't delete the playlist: {e}", &[("e", &e)])),
         });
     }
 
@@ -635,7 +636,7 @@ impl App {
         let key = id.clone();
         self.fetch(move |c| c.remove_from_playlist(&id, &[index]), move |s, r| {
             if let Err(e) = r {
-                s.toast(format!("Couldn't remove: {e}"));
+                s.toast(trf("Couldn't remove: {e}", &[("e", &e)]));
             }
             s.load_playlist(&key, true);
             s.load_playlists();
@@ -645,26 +646,26 @@ impl App {
     /// Makes a public link to `id` (a song, an album or a playlist), copies it, and says so.
     pub fn share(&mut self, id: &str, what: &str) {
         let (id, desc) = (id.to_string(), what.to_string());
-        self.toast(format!("Making a link to {what}…"));
+        self.toast(trf("Making a link to {what}…", &[("what", &what)]));
         self.fetch(move |c| c.create_share(&id, &desc, None), |s, r| match r {
             Ok(url) => {
                 s.pending_copy = Some(url);
-                s.toast("Link copied: anyone with it can listen");
+                s.toast(tr("Link copied: anyone with it can listen"));
             }
             Err(e) if e.to_lowercase().contains("shar") || e.to_lowercase().contains("not implemented") || e.contains("disabled") => {
-                s.toast("Sharing is off on this server (Navidrome: ND_ENABLESHARING=true)")
+                s.toast(tr("Sharing is off on this server (Navidrome: ND_ENABLESHARING=true)"))
             }
-            Err(e) => s.toast(format!("Couldn't make a link: {e}")),
+            Err(e) => s.toast(trf("Couldn't make a link: {e}", &[("e", &e)])),
         });
     }
 
     pub fn start_scan(&mut self) {
-        self.scan = Some("Scanning…".into());
+        self.scan = Some(tr("Scanning…").into());
         self.fetch(|c| c.start_scan(), |s, r| match r {
             Ok(_) => s.poll_scan(),
             Err(e) => {
                 s.scan = None;
-                s.toast(format!("Couldn't start a scan: {e}"));
+                s.toast(trf("Couldn't start a scan: {e}", &[("e", &e)]));
             }
         });
     }
@@ -677,17 +678,17 @@ impl App {
             },
             |s, r| match r {
                 Ok(st) if st.scanning => {
-                    s.scan = Some(format!("Scanning… {} files", st.count));
+                    s.scan = Some(trf("Scanning… {count} files", &[("count", &st.count)]));
                     s.poll_scan();
                 }
                 Ok(st) => {
                     s.scan = None;
-                    s.toast(format!("Library scanned: {} files", st.count));
+                    s.toast(trf("Library scanned: {count} files", &[("count", &st.count)]));
                     s.refresh();
                 }
                 Err(e) => {
                     s.scan = None;
-                    s.toast(format!("Scan status: {e}"));
+                    s.toast(trf("Scan status: {e}", &[("e", &e)]));
                 }
             },
         );
