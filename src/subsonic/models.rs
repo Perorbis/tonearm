@@ -198,6 +198,9 @@ pub struct SearchResult {
     pub albums: Vec<Album>,
     #[serde(rename = "song")]
     pub songs: Vec<Song>,
+    /// Songs found by their lyrics on this computer, when that's on (not from the server).
+    #[serde(skip)]
+    pub lyric_hits: Vec<crate::lyric_index::LyricHit>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]

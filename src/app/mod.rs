@@ -7,11 +7,13 @@ pub mod drag;
 pub mod eq;
 pub mod library;
 pub mod listening;
+pub mod lyric_search;
 pub mod palette;
 pub mod sleep;
 pub mod playback;
 pub mod shortcuts;
 pub mod stats;
+pub mod wave;
 #[cfg(test)]
 mod tests;
 
@@ -259,6 +261,10 @@ pub struct App {
     pub media_ready: bool,
     /// The window's device pixels per point, from the last view.
     pub scale: std::cell::Cell<f32>,
+    /// The system asks for less motion, as of the last view.
+    pub reduced_motion: std::cell::Cell<bool>,
+    /// The bars that mark the song playing in lists.
+    pub wave: wave::Wave,
 
     pub screen: Screen,
     pub login: LoginForm,
@@ -299,6 +305,8 @@ pub struct App {
     pub offline: crate::offline::Offline,
     /// What was played here, and when.
     pub history: crate::history::History,
+    /// Every song's lyrics, for search, when that's on.
+    pub lyric_search: lyric_search::LyricSearch,
     /// How many plays the History page shows.
     pub history_shown: usize,
     /// The connection is metered (mobile internet, a phone's hotspot).
@@ -367,6 +375,8 @@ impl App {
         offline.set_account(&settings.tag());
         let mut history = crate::history::History::new(dirs.history());
         history.set_account(&settings.tag());
+        let mut lyrics = lyric_search::LyricSearch::new(dirs.lyrics());
+        lyrics.set_account(&settings.tag());
         let streams = dirs.streams();
         let _ = std::thread::Builder::new().name("tonearm-clean".into()).spawn(move || crate::audio::source::clean_leftovers(&streams));
         let sync = std::env::var_os("TONEARM_SYNC").is_some();
@@ -418,6 +428,8 @@ impl App {
             media: None,
             media_ready: false,
             scale: std::cell::Cell::new(2.0),
+            reduced_motion: std::cell::Cell::new(false),
+            wave: wave::Wave::default(),
             screen,
             login,
             route: Route::Home,
@@ -456,6 +468,7 @@ impl App {
             eq_browser: None,
             offline,
             history,
+            lyric_search: lyrics,
             history_shown: 200,
             offline_mode: false,
             metered: false,
@@ -636,6 +649,10 @@ pub fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
         let px = s.player.bar.width.max(s.player.big_bar.width) as f64 * f64::from(s.scale.get());
         let step = (a.dur / px.max(1.0)).clamp(1.0 / 30.0, 1.0);
         tx.wake_after(std::time::Duration::from_secs_f64(step));
+    }
+    // The playing song's bars: new heights a few times a second, sprung to by the renderer.
+    if let Some(due) = s.wave.tick(s.player.status.playing && !s.reduced_motion.get(), now) {
+        tx.wake_at(due);
     }
     if let Some(text) = s.pending_copy.take() {
         tx.copy(text);

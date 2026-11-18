@@ -17,6 +17,7 @@ mod config;
 mod media;
 mod network;
 mod history;
+mod lyric_index;
 mod i18n;
 mod offline;
 mod queue;

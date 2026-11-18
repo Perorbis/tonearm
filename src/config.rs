@@ -274,6 +274,10 @@ pub struct Settings {
     pub playlist_sort: HashMap<String, ListSort>,
     /// Keep a listening history on this computer.
     pub history: bool,
+    /// Keep every song's lyrics on this computer, so search finds songs by their words.
+    pub lyric_search: bool,
+    /// Keep those lyrics in memory; otherwise they're read from disk while searching.
+    pub lyrics_in_memory: bool,
     /// Keyboard shortcuts changed from the defaults: action id to chord ("mod+shift+l"), or
     /// empty for none.
     pub shortcuts: HashMap<String, String>,
@@ -311,6 +315,8 @@ impl Default for Settings {
             accounts: Vec::new(),
             playlist_sort: HashMap::new(),
             history: true,
+            lyric_search: false,
+            lyrics_in_memory: true,
             shortcuts: HashMap::new(),
             language: String::new(),
             token: None,
@@ -350,6 +356,10 @@ impl Dirs {
     }
     pub fn history(&self) -> PathBuf {
         self.data.join("history")
+    }
+    /// The lyrics search reads: data, since reading them again takes a request per song.
+    pub fn lyrics(&self) -> PathBuf {
+        self.data.join("lyrics")
     }
 }
 
