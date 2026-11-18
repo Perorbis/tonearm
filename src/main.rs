@@ -23,6 +23,7 @@ mod offline;
 mod queue;
 mod subsonic;
 mod ui;
+mod update;
 
 use app::App;
 use rune::AppSpec;
@@ -63,5 +64,6 @@ fn main() {
         });
     })
     .on_close(|s: &mut App, _| s.sync_queue_blocking())
+    .on_quit(|s: &mut App, _| s.install_update())
     .run();
 }

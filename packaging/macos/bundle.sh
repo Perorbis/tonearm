@@ -12,6 +12,8 @@ APP="$OUT/Tonearm.app"
 
 rustup target add aarch64-apple-darwin x86_64-apple-darwin >/dev/null
 export MACOSX_DEPLOYMENT_TARGET=11.0
+# A packaged app looks for updates (src/update.rs); development builds don't.
+export TONEARM_UPDATES=1
 cargo build --profile "$PROFILE" --target aarch64-apple-darwin
 cargo build --profile "$PROFILE" --target x86_64-apple-darwin
 

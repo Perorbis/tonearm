@@ -14,6 +14,7 @@ pub mod playback;
 pub mod shortcuts;
 pub mod stats;
 pub mod wave;
+pub mod updates;
 #[cfg(test)]
 mod tests;
 
@@ -354,6 +355,8 @@ pub struct App {
     pub stats: Load<stats::LibraryStats>,
     /// A count is running (a refresh keeps the last one showing meanwhile).
     pub stats_busy: bool,
+    /// New versions: looking, downloading, and the one waiting for the quit.
+    pub updates: updates::Updates,
 }
 
 impl App {
@@ -489,6 +492,7 @@ impl App {
             session: stats::Session::default(),
             stats: Load::Idle,
             stats_busy: false,
+            updates: updates::Updates::new(),
         };
         app.art.set_budget_mb(app.settings.art_memory_mb);
         app.engine.set_memory(app.settings.stream_memory);
@@ -704,6 +708,7 @@ pub fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
     } else {
         s.lyric_scrolled = None;
     }
+    s.updates_poll(now, tx);
     if !s.media_ready {
         s.media_ready = true;
         s.start_media(None);

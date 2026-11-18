@@ -28,6 +28,7 @@ socket2 = "0.6.5"
 native-tls = "0.2.18"
 if-addrs = "0.15.0"
 sys-locale = "0.3.2"
+minisign-verify = "0.3.0"
 
 [target.'cfg(target_os = "windows")'.dependencies]
 windows = { version = "0.62", features = [
