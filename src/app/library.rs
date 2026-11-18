@@ -115,6 +115,7 @@ impl App {
         self.art.set_account(&self.settings.tag());
         self.offline.set_account(&self.settings.tag());
         self.history.set_account(&self.settings.tag());
+        self.lyric_search.set_account(&self.settings.tag());
         self.offline_mode = false;
         self.resume_downloads();
         self.login.adding = false;
@@ -123,6 +124,7 @@ impl App {
         self.art.retry_failed();
         self.load_route();
         self.load_playlists();
+        self.start_lyric_index();
         if self.settings.sync_queue && self.queue.is_empty() {
             self.fetch(|c| c.play_queue(), |s, r| {
                 if let Ok(q) = r
@@ -190,6 +192,7 @@ impl App {
     fn reset_library(&mut self) {
         self.stop_cast(false);
         self.engine.stop();
+        self.lyric_search.halt();
         self.client = None;
         self.server_name.clear();
         self.queue.clear();
@@ -217,6 +220,7 @@ impl App {
 
     /// Fetches what the page shown needs, when it isn't here.
     pub fn load_route(&mut self) {
+        self.lyrics_follow_route();
         match self.route.clone() {
             Route::Home => self.load_home(false),
             Route::Albums => {
@@ -713,11 +717,21 @@ impl App {
             self.navigate(Route::Search);
         }
         let Some(client) = self.client.clone() else { return };
+        let lyrics = self.lyric_search.searchable(self.settings.lyric_search);
+        let search = move |q: &str| -> Result<crate::subsonic::SearchResult, String> {
+            let mut found = client.search(q, 8, 18, 40).map_err(|e| e.to_string())?;
+            if let Some(index) = lyrics {
+                // Songs the server found by their title come first, and only there.
+                let skip: std::collections::HashSet<&str> = found.songs.iter().map(|s| s.id.as_str()).collect();
+                found.lyric_hits = index.search(q, 40, &skip);
+            }
+            Ok(found)
+        };
         if self.sync {
-            self.found = client.search(&q, 8, 18, 40).ok();
+            self.found = search(&q).ok();
             return;
         }
-        self.search_results.request(q, move |q| client.search(&q, 8, 18, 40).map_err(|e| e.to_string()));
+        self.search_results.request(q, move |q| search(&q));
     }
 
     pub fn load_lyrics(&mut self, song_id: &str) {

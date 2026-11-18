@@ -80,6 +80,21 @@ fn picker(key: &'static str, current: &str, t: &Theme, items: Vec<(String, Strin
         .child(rune::icon(&super::icons::CHEVRON_DOWN, 12.0).color(t.text2))
 }
 
+/// What searching lyrics does, and while it's on, how far reading them has got.
+fn lyric_search_detail(s: &App) -> String {
+    use crate::app::lyric_search::IndexState;
+    if !s.settings.lyric_search {
+        return tr("Search also finds songs by their words. Tonearm asks the server for each song's lyrics once and keeps them on this computer, about 10 to 25 MB for 10,000 songs.").into();
+    }
+    match &s.lyric_search.state {
+        IndexState::Idle => tr("Reads the lyrics when the server can be reached.").into(),
+        IndexState::Starting => tr("Getting ready to read the lyrics…").into(),
+        IndexState::Reading { done, total } => trf("Reading lyrics: {done} of {total} songs. Search finds what's read so far.", &[("done", done), ("total", total)]),
+        IndexState::Ready { songs, with_lyrics } => trf("{n} of {total} songs have lyrics, {size} on this computer. New songs are read at each launch.", &[("n", with_lyrics), ("total", songs), ("size", &fmt_bytes(s.lyric_search.bytes))]),
+        IndexState::Failed(e) => trf("Couldn't read the lyrics: {e}", &[("e", e)]),
+    }
+}
+
 fn section(title: &str, t: &Theme) -> El {
     text(title.to_string()).font(ty::CAPTION).color(t.text3).mt(28.0).mb(4.0)
 }
@@ -321,6 +336,18 @@ pub fn view(s: &App, t: &Theme, w: f32) -> El {
         switch("history-on", hist, t).on_press(move |s: &mut App| s.set_history_enabled(!hist)),
         t,
     ));
+
+    let lyrics_on = s.settings.lyric_search;
+    c = c.child(setting(tr("Search lyrics"), &lyric_search_detail(s), switch("lyric-search-on", lyrics_on, t).on_press(move |s: &mut App| s.set_lyric_search(!lyrics_on)), t));
+    if lyrics_on {
+        let in_memory = s.settings.lyrics_in_memory;
+        let detail = if in_memory {
+            tr("Lyrics searches are instant. Off, the lyrics stay on disk and are read in only while you search.")
+        } else {
+            tr("The lyrics stay on disk and are read in while you search, so the first search takes a moment. On, they stay in memory for instant searches.")
+        };
+        c = c.child(setting(tr("Keep lyrics in memory"), detail, switch("lyrics-in-memory", in_memory, t).on_press(move |s: &mut App| s.set_lyrics_in_memory(!in_memory)), t));
+    }
 
     c = c.child(section(tr("DOWNLOADS"), t));
     let oq = s.settings.offline_quality;

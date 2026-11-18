@@ -427,7 +427,7 @@ pub fn search(s: &App, t: &Theme, w: f32) -> El {
     let Some(found) = &s.found else {
         return page.child(widgets::loading(t, tr("Searching…")));
     };
-    if found.songs.is_empty() && found.albums.is_empty() && found.artists.is_empty() {
+    if found.songs.is_empty() && found.albums.is_empty() && found.artists.is_empty() && found.lyric_hits.is_empty() {
         return page.child(widgets::empty(t, tr("No results"), tr("Try another spelling, or fewer words.")));
     }
     if !found.artists.is_empty() {
@@ -445,6 +445,16 @@ pub fn search(s: &App, t: &Theme, w: f32) -> El {
                 .px(PAGE_PAD)
                 .child(widgets::section_title(tr("Songs"), None, t))
                 .child(song_list("found-songs", ListRef::Search, found.songs.len(), inner, t, get, true, None)),
+        );
+    }
+    if !found.lyric_hits.is_empty() {
+        let get = song_getter(|s: &App, i| s.found.as_ref().and_then(|f| f.lyric_hits.get(i)).map(|h| &h.song));
+        page = page.child(
+            col()
+                .px(PAGE_PAD)
+                .pt(if found.songs.is_empty() { 0.0 } else { 30.0 })
+                .child(widgets::section_title(tr("In the lyrics"), None, t))
+                .child(song_list("found-lyrics", ListRef::SearchLyrics, found.lyric_hits.len(), inner, t, get, true, None)),
         );
     }
     page

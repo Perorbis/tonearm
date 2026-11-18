@@ -101,7 +101,7 @@ fn rewrite(file: &std::path::Path, list: &[Entry]) {
 }
 
 /// What a row needs to show and play the song again; the rest comes back from the server.
-fn slim(s: &Song) -> Song {
+pub(crate) fn slim(s: &Song) -> Song {
     Song {
         id: s.id.clone(),
         title: s.title.clone(),

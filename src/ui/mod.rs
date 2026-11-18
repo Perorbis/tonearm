@@ -393,6 +393,7 @@ fn main(s: &App, cx: &mut Cx<App>, t: &Theme) -> El {
     }
     let content = content.child(toasts(s, t));
     s.scale.set(cx.env().scale);
+    s.reduced_motion.set(cx.is_reduced_motion());
     col()
         .key("root")
         .w_full()

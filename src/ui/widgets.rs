@@ -187,6 +187,8 @@ pub enum ListRef {
     ArtistTop(String),
     Songs,
     Search,
+    /// Songs found by their lyrics.
+    SearchLyrics,
     Favorites,
     Queue,
     History,
@@ -202,6 +204,7 @@ impl App {
             }
             ListRef::Songs => (self.songs.items.clone(), tr("Songs").into()),
             ListRef::Search => (self.found.as_ref().map(|f| f.songs.clone()).unwrap_or_default(), trf("Search · {query}", &[("query", &self.search_query)])),
+            ListRef::SearchLyrics => (self.found.as_ref().map(|f| f.lyric_hits.iter().map(|h| h.song.clone()).collect()).unwrap_or_default(), trf("Search · {query}", &[("query", &self.search_query)])),
             ListRef::Favorites => (self.favorites.ready().map(|f| f.songs.clone()).unwrap_or_default(), tr("Favorites").into()),
             ListRef::Queue => (self.queue.items().iter().map(|i| i.song.clone()).collect(), self.queue.source.clone()),
             ListRef::History => (self.history_songs(), tr("History").into()),
@@ -269,6 +272,15 @@ pub struct RowCtx {
     pub queue_id: Option<u64>,
 }
 
+/// The bars that mark the song playing: they dance while it plays (see `app::wave`).
+fn playing_bars(s: &App, color: Color) -> El {
+    use crate::app::wave;
+    el().size(wave::SIZE, wave::SIZE).children((0..wave::BARS).map(|i| {
+        let [x, y, w, h] = wave::rest(i);
+        el().size(w, h).absolute(x, y).radius(w / 2.0).fill(color).live_rect(s.wave.bars[i].smooth(wave::SPRING))
+    }))
+}
+
 /// One song in a list: number (or what plays), title and artist, album, favourite, length.
 pub fn track_row(s: &App, song: &Song, ctx: RowCtx, t: &Theme, w: f32) -> El {
     let current = s.queue.current_item().map(|i| i.song.id.as_str()) == Some(song.id.as_str());
@@ -283,7 +295,7 @@ pub fn track_row(s: &App, song: &Song, ctx: RowCtx, t: &Theme, w: f32) -> El {
     // What the row starts with, and over it on hover, a button that plays it (or pauses it).
     let on_cover = ctx.show_cover && !current;
     let lead: El = if current {
-        icon(&icons::WAVE, 15.0).color(t.accent).opacity(if playing { 1.0 } else { 0.55 }).group_opacity(1.0, 0.0)
+        playing_bars(s, t.accent).opacity(if playing { 1.0 } else { 0.55 }).group_opacity(1.0, 0.0)
     } else if ctx.show_cover {
         cover(s, &song.cover_art, 36.0, 4.0, t)
     } else {
@@ -314,18 +326,25 @@ pub fn track_row(s: &App, song: &Song, ctx: RowCtx, t: &Theme, w: f32) -> El {
     let title_color = if current { t.accent } else { t.text };
     let mut titles = col().grow(1.0).min_w(0.0).gap(1.0).child(text(song.title.clone()).font(ty::BODY_STRONG).color(title_color).truncate());
     let artist_id = song.artist_id.clone();
-    titles = titles.child(
-        text(song.artist_line().to_string())
-            .font(ty::SMALL)
-            .color(t.text2)
-            .truncate()
-            .cursor(Cursor::Pointer)
-            .on_press(move |s: &mut App| {
-                if !artist_id.is_empty() {
-                    s.navigate(Route::Artist(artist_id.clone()))
-                }
-            }),
-    );
+    let artist = text(song.artist_line().to_string())
+        .font(ty::SMALL)
+        .color(t.text2)
+        .truncate()
+        .cursor(Cursor::Pointer)
+        .on_press(move |s: &mut App| {
+            if !artist_id.is_empty() {
+                s.navigate(Route::Artist(artist_id.clone()))
+            }
+        });
+    // A song found by its lyrics shows the line that matched after the artist.
+    let quote = match ctx.list {
+        ListRef::SearchLyrics => s.found.as_ref().and_then(|f| f.lyric_hits.get(ctx.index)).filter(|h| h.song.id == song.id).map(|h| h.line.clone()),
+        _ => None,
+    };
+    titles = titles.child(match quote {
+        Some(line) => row().w_full().min_w(0.0).gap(6.0).child(artist.max_w((w * 0.22).max(90.0))).child(text(format!("“{line}”")).font(ty::SMALL).color(t.text3).truncate().grow(1.0).min_w(0.0)),
+        None => artist,
+    });
     // A grip at the row's start, on hover: drag the song to a playlist, into the queue, or (in
     // the queue and a playlist in its own order) to another place.
     let (gsong, gctx) = (song.clone(), ctx.clone());
