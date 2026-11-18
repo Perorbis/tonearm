@@ -301,6 +301,26 @@ fn topbar(s: &App, cx: &mut Cx<App>, t: &Theme, compact: bool, at_edge: bool) ->
     if let Some(scan) = &s.scan {
         right = right.child(text(scan.clone()).font(ty::SMALL).color(t.text3).truncate().max_w(220.0));
     }
+    if let Some(version) = s.updates.ready() {
+        right = right.child(
+            row()
+                .key("update-ready")
+                .h(28.0)
+                .px(11.0)
+                .gap(6.0)
+                .center_y()
+                .radius(8.0)
+                .fill(t.accent_soft)
+                .hover(t.hover)
+                .cursor(Cursor::Pointer)
+                .role("button")
+                .label(tr("Restart to update"))
+                .help(trf("Tonearm {version} is ready", &[("version", &version)]))
+                .on_press_tx(|s: &mut App, tx: &mut Tx| s.restart_to_update(tx))
+                .child(icon(&icons::REFRESH, 13.0).color(t.accent))
+                .child(text(tr("Restart to update")).font(ty::SMALL_STRONG).color(t.accent)),
+        );
+    }
     if compact {
         right = right.child(el().w(220.0).child(search_field(s, t)));
     }

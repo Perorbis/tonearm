@@ -40,7 +40,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: Tonearm-windows
-          path: target/windows/*.zip
+          path: |
+            target/windows/*.zip
+            target/windows/Tonearm-*.exe
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
@@ -53,6 +55,33 @@ jobs:
         with:
           path: dist
           merge-multiple: true
+      # Installed copies take only what this key signed, for the version and file the trusted
+      # comment names (src/update.rs).
+      - name: Sign the downloads
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          for f in "Tonearm-$version-macos.zip" "Tonearm-$version-windows-x64.zip" "Tonearm-$version-windows-x64.exe"; do
+            test -f "dist/$f" || { echo "dist/$f is missing: does Cargo.toml's version match the tag?"; exit 1; }
+          done
+          sudo apt-get update && sudo apt-get install -y minisign
+          key="$RUNNER_TEMP/minisign.key"
+          printf '%s\n' "$UPDATE_SIGNING_KEY" > "$key"
+          for f in dist/Tonearm-*; do
+            minisign -S -s "$key" -m "$f" -t "tonearm $version $(basename "$f")"
+          done
+          rm -f "$key"
+          ls -l dist
       - uses: softprops/action-gh-release@v2
         with:
-          files: dist/*.zip
+          files: dist/*
+      # The public repository installed copies update from (this one is private).
+      - uses: softprops/action-gh-release@v2
+        with:
+          repository: antonb64/tonearm-releases
+          token: ${{ secrets.RELEASES_TOKEN }}
+          tag_name: ${{ github.ref_name }}
+          name: Tonearm ${{ github.ref_name }}
+          files: dist/*

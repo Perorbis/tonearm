@@ -99,6 +99,57 @@ fn section(title: &str, t: &Theme) -> El {
     text(title.to_string()).font(ty::CAPTION).color(t.text3).mt(28.0).mb(4.0)
 }
 
+/// Where updating stands, and what can be done about it.
+fn update_status(s: &App, t: &Theme) -> El {
+    use crate::app::updates::UpdateState;
+    let have = trf("You have version {version}.", &[("version", &crate::update::CURRENT)]);
+    let check = |label: &str| widgets::pill("check-update", label, None, false, t).on_press(|s: &mut App| s.check_for_update());
+    let busy = |label: &str| widgets::pill("check-update", label, None, false, t).opacity(0.55);
+    let (title, detail, control) = match &s.updates.state {
+        UpdateState::Idle => (tr("Check for updates").to_string(), have, check(tr("Check now"))),
+        UpdateState::Checking => (tr("Checking for updates…").to_string(), have, busy(tr("Checking…"))),
+        UpdateState::UpToDate => (tr("Tonearm is up to date").to_string(), have, check(tr("Check now"))),
+        UpdateState::Downloading { version, done, total } => (
+            trf("Downloading Tonearm {version}…", &[("version", version)]),
+            match total {
+                Some(total) => trf("{done} of {total}", &[("done", &fmt_bytes(*done)), ("total", &fmt_bytes(*total))]),
+                None => fmt_bytes(*done),
+            },
+            busy(tr("Downloading…")),
+        ),
+        UpdateState::Ready { version } => (
+            trf("Tonearm {version} is ready", &[("version", version)]),
+            tr("It installs when you quit Tonearm, or restart now.").to_string(),
+            widgets::pill("restart-update", tr("Restart now"), None, true, t).on_press_tx(|s: &mut App, tx: &mut Tx| s.restart_to_update(tx)),
+        ),
+        UpdateState::Manual { version, page, why } => {
+            let page = page.clone();
+            (
+                trf("Tonearm {version} is out", &[("version", version)]),
+                blocked_text(why),
+                widgets::pill("download-update", tr("Download"), None, false, t).on_press_tx(move |_: &mut App, tx: &mut Tx| {
+                    let _ = tx.open_url(&page);
+                }),
+            )
+        }
+        UpdateState::Failed(e) => (tr("Couldn't check for updates").to_string(), e.clone(), check(tr("Try again"))),
+    };
+    setting(&title, &detail, control, t)
+}
+
+/// Why this copy can't replace itself, and what to do instead.
+fn blocked_text(why: &crate::update::Blocked) -> String {
+    use crate::update::Blocked;
+    match why {
+        Blocked::Translocated => tr("macOS runs Tonearm from a read-only copy until it's moved: drag Tonearm into Applications, and it updates itself from then on.").to_string(),
+        Blocked::NotPackaged => tr("This copy of Tonearm can't replace itself: download the new version from its release page.").to_string(),
+        Blocked::ReadOnly(dir) => trf(
+            "Tonearm can't write to {folder}, so it can't replace itself there: download the new version, or move Tonearm to a folder you can change.",
+            &[("folder", &dir.display())],
+        ),
+    }
+}
+
 /// The width of the settings column, centred on the page.
 pub fn column_width(page_w: f32) -> f32 {
     (page_w - PAGE_PAD * 2.0).clamp(280.0, 720.0)
@@ -447,6 +498,18 @@ pub fn view(s: &App, t: &Theme, w: f32) -> El {
             .on_press(move |s: &mut App| s.recording_shortcut = if s.recording_shortcut == Some(id) { None } else { Some(id) })
             .child(text(if recording { tr("Press keys…").to_string() } else if label.is_empty() { tr("Not set").to_string() } else { label }).font(ty::SMALL_STRONG).color(if recording { t.accent } else { t.text2 }));
         c = c.child(row().w_full().py(7.0).gap(24.0).center_y().border_sides([0.0, 0.0, 1.0, 0.0], t.line).child(text(tr(sc.label)).font(ty::BODY).color(t.text).grow(1.0).min_w(0.0)).child(cap));
+    }
+
+    if s.updates.enabled() {
+        c = c.child(section(tr("UPDATES"), t));
+        let auto = s.settings.auto_update;
+        c = c.child(setting(
+            tr("Update automatically"),
+            tr("Looks for new versions, downloads them in the background and installs them when you quit Tonearm."),
+            switch("auto-update", auto, t).on_press(move |s: &mut App| s.set_auto_update(!auto)),
+            t,
+        ));
+        c = c.child(update_status(s, t));
     }
 
     c = c.child(section(tr("ABOUT"), t));

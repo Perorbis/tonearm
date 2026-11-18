@@ -283,6 +283,8 @@ pub struct Settings {
     pub shortcuts: HashMap<String, String>,
     /// The interface's language ("de", "fr", …); empty follows the system.
     pub language: String,
+    /// Look for new versions, download them, and install them at the quit.
+    pub auto_update: bool,
     /// Where no keychain exists (Linux development builds).
     pub token: Option<String>,
     pub salt: Option<String>,
@@ -319,6 +321,7 @@ impl Default for Settings {
             lyrics_in_memory: true,
             shortcuts: HashMap::new(),
             language: String::new(),
+            auto_update: true,
             token: None,
             salt: None,
         }
