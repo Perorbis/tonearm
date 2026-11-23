@@ -78,9 +78,15 @@ Electron.
   rename and delete playlists and add or remove songs; sort a playlist's view (title, artist,
   album, duration, year, recently added, most played, rating) or reverse it, without changing the
   playlist; ask the server to rescan.
-- **Statistics:** the library in numbers (albums, artists, songs, hours, plays), the most played
-  albums and artists, albums by decade, the biggest genres, this session's listening, and where
-  memory and disk go.
+- **Statistics:** what you've played on this computer, over all the time you've used Tonearm
+  there: hours listened, this week against the last, songs played and skipped, day streaks, the
+  longest session, the busiest day and favourite hour, the last 30 days, listening by time of day
+  and weekday, and the most played songs, playlists (how often each was started), albums, artists
+  and genres. Every song heard is kept in a small log on this computer (it begins with what the
+  History already holds, follows the History's pause switch and can be cleared on its own). Also
+  the library in numbers from the server (albums, artists, songs, hours, plays, the years it
+  spans), its most played albums and artists, albums by decade, the biggest genres, this
+  session's listening, and where memory and disk go.
 - **Now Playing:** the cover large on a wash of its colours, with synced lyrics that follow
   the song (click a line to jump to it) or what's up next.
 - **Fits any window:** below about 1080 points wide the sidebar becomes a rail of icons (search
@@ -155,6 +161,7 @@ For development, `cargo run` opens the window on macOS, Windows or Linux.
 | Casting: discovery (mDNS, SSDP), Chromecast (Cast v2), UPnP AVTransport | `src/cast/`, `src/app/cast.rs` |
 | AirPlay output (RAOP: RTSP, RTP, uncompressed ALAC, timing and resends) | `src/audio/raop.rs` |
 | Listening history, keyboard shortcuts | `src/history.rs`, `src/app/shortcuts.rs` |
+| Statistics: the listening log, counting it and the library | `src/listens.rs`, `src/app/stats.rs`, `src/ui/stats.rs` |
 | Translations (`tr`/`trf`, a table per language) | `src/i18n/` |
 
 ## Licenses

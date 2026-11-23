@@ -89,6 +89,11 @@ impl App {
     pub fn play_offline(&mut self, id: &str, shuffle: bool) {
         let Some(list) = self.offline.index.albums.iter().chain(&self.offline.index.playlists).find(|l| l.id == id).cloned() else { return };
         let songs: Vec<Song> = if self.offline_mode { list.songs.into_iter().filter(|s| self.offline.file(&s.id).is_some()).collect() } else { list.songs };
-        self.play_songs(songs, 0, list.name, shuffle);
+        let playlist = self.offline.index.playlists.iter().any(|l| l.id == id);
+        self.play_songs(songs, 0, list.name.clone(), shuffle);
+        if playlist {
+            let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+            self.queue.mark_playlist(id, &list.name, at);
+        }
     }
 }

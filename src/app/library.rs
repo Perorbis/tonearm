@@ -115,6 +115,9 @@ impl App {
         self.art.set_account(&self.settings.tag());
         self.offline.set_account(&self.settings.tag());
         self.history.set_account(&self.settings.tag());
+        self.finish_listen();
+        self.listens.set_account(&self.settings.tag(), self.history.file());
+        self.device_stats = Load::Idle;
         self.lyric_search.set_account(&self.settings.tag());
         self.offline_mode = false;
         self.resume_downloads();
@@ -270,7 +273,10 @@ impl App {
                     });
                 }
             }
-            Route::Stats => self.load_stats(false),
+            Route::Stats => {
+                self.load_stats(false);
+                self.load_device_stats();
+            }
             Route::History => self.load_history(),
             Route::Search | Route::Settings | Route::Licenses | Route::Downloads => {}
             Route::Equalizer => self.ensure_eq_browser(),
@@ -516,7 +522,10 @@ impl App {
                 self.genres = Load::Idle;
                 self.load_route();
             }
-            Route::Stats => self.load_stats(true),
+            Route::Stats => {
+                self.load_stats(true);
+                self.load_device_stats();
+            }
             Route::Search | Route::Settings | Route::Licenses | Route::Downloads | Route::Equalizer => {}
         }
         self.load_playlists();

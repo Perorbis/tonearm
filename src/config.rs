@@ -360,6 +360,10 @@ impl Dirs {
     pub fn history(&self) -> PathBuf {
         self.data.join("history")
     }
+    /// Everything heard here, for the Statistics page.
+    pub fn listens(&self) -> PathBuf {
+        self.data.join("listens")
+    }
     /// The lyrics search reads: data, since reading them again takes a request per song.
     pub fn lyrics(&self) -> PathBuf {
         self.data.join("lyrics")

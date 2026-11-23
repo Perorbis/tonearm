@@ -286,14 +286,8 @@ pub fn playlist(s: &App, id: &str, t: &Theme, w: f32) -> El {
     let buttons = row()
         .gap(10.0)
         .center_y()
-        .child(widgets::pill("pl-play", tr("Play"), Some(&icons::PLAY), true, t).on_press(move |s: &mut App| {
-            let (songs, name) = s.list_songs(&ListRef::Playlist(play_id.clone()));
-            s.play_songs(songs, 0, name, false);
-        }))
-        .child(widgets::pill("pl-shuffle", tr("Shuffle"), Some(&icons::SHUFFLE), false, t).on_press(move |s: &mut App| {
-            let (songs, name) = s.list_songs(&ListRef::Playlist(shuf_id.clone()));
-            s.play_songs(songs, 0, name, true);
-        }))
+        .child(widgets::pill("pl-play", tr("Play"), Some(&icons::PLAY), true, t).on_press(move |s: &mut App| s.play_list(&ListRef::Playlist(play_id.clone()), false)))
+        .child(widgets::pill("pl-shuffle", tr("Shuffle"), Some(&icons::SHUFFLE), false, t).on_press(move |s: &mut App| s.play_list(&ListRef::Playlist(shuf_id.clone()), true)))
         .child(download_button(s, "pl-download", &p.id, true, t))
         .child(round_more("pl-more", t).on_press_tx(move |s: &mut App, tx: &mut Tx| playlist_menu(s, &more_id, &more_name, "pl-more", tx)))
         .child(el().w(6.0))
