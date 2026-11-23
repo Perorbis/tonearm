@@ -517,6 +517,7 @@ impl App {
                 let st = self.out_status();
                 let at = if st.token == Some(token) { st.position } else { 0.0 };
                 self.player.position = at;
+                self.start_listen(at);
                 self.player.status = st;
                 self.player.status.token = Some(token);
                 let dur = self.queue.current_item().map_or(self.player.status.duration, |i| {
@@ -547,6 +548,9 @@ impl App {
                 }
                 if self.player.status.playing {
                     self.session.listened += 1.0;
+                    if let Some(l) = &mut self.listening {
+                        l.secs += 1;
+                    }
                 }
                 self.player.position = position;
                 self.player.elapsed.set(fmt_time(position));
@@ -575,6 +579,11 @@ impl App {
                         self.fire(tr("Scrobble"), move |c| c.scrobble(&id, true, Some(at)));
                     }
                 }
+                if position >= scrobble_after(dur)
+                    && let Some(l) = &mut self.listening
+                {
+                    l.counted = true;
+                }
                 if !self.player.recorded && self.settings.history && position >= scrobble_after(dur) {
                     self.player.recorded = true;
                     if let Some(song) = self.queue.current_item().map(|i| i.song.clone()) {
@@ -590,6 +599,7 @@ impl App {
                 }
             }
             Event::Ended { .. } => {
+                self.finish_listen();
                 // Songs added after the engine reached the end: carry on with them.
                 if let Some(i) = self.queue.next_index().filter(|i| Some(*i) != self.queue.current) {
                     self.queue.current = Some(i);

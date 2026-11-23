@@ -27,6 +27,18 @@ pub struct Item {
     pub song: Song,
 }
 
+/// A playlist being played: the entries it put in the queue (songs added later aren't its own).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PlaylistRun {
+    pub id: String,
+    pub name: String,
+    /// When it was started, seconds since the epoch.
+    pub at: u64,
+    /// Its entries' ids, which run from `first` to `last`.
+    first: u64,
+    last: u64,
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Queue {
     items: Vec<Item>,
@@ -39,6 +51,8 @@ pub struct Queue {
     pub source: String,
     /// When set, the queue tops itself up with songs like this one as it runs out.
     pub radio_seed: Option<Song>,
+    /// The playlist the queue was started from, for the Statistics page.
+    pub playlist: Option<PlaylistRun>,
     /// Bumped on every change, for memoized views.
     pub revision: u64,
     seed: u64,
@@ -92,6 +106,7 @@ impl Queue {
         self.unshuffled = None;
         self.source = source.into();
         self.radio_seed = None;
+        self.playlist = None;
         if shuffle {
             self.shuffle_on();
         }
@@ -200,8 +215,20 @@ impl Queue {
         self.current = None;
         self.unshuffled = None;
         self.radio_seed = None;
+        self.playlist = None;
         self.source.clear();
         self.touch();
+    }
+
+    /// Marks the whole queue, as just [`Queue::set`], as the playlist `id` started at `at`.
+    pub fn mark_playlist(&mut self, id: &str, name: &str, at: u64) {
+        let (Some(first), Some(last)) = (self.items.iter().map(|i| i.id).min(), self.items.iter().map(|i| i.id).max()) else { return };
+        self.playlist = Some(PlaylistRun { id: id.into(), name: name.into(), at, first, last });
+    }
+
+    /// The playlist the entry `item_id` came from.
+    pub fn playlist_of(&self, item_id: u64) -> Option<&PlaylistRun> {
+        self.playlist.as_ref().filter(|p| (p.first..=p.last).contains(&item_id))
     }
 
     /// The entry after the current one, following repeat (repeat-one repeats it).
@@ -308,6 +335,19 @@ mod tests {
     }
     fn ids(q: &Queue) -> Vec<String> {
         q.items().iter().map(|i| i.song.id.clone()).collect()
+    }
+
+    #[test]
+    fn knows_the_playlist_entries() {
+        let mut q = Queue::default();
+        q.set(songs(3), 0, "Road Trip", true);
+        q.mark_playlist("pl1", "Road Trip", 7);
+        let ids: Vec<u64> = q.items().iter().map(|i| i.id).collect();
+        assert!(ids.iter().all(|id| q.playlist_of(*id).is_some_and(|p| p.id == "pl1" && p.at == 7)));
+        q.append(songs(1));
+        assert!(q.playlist_of(q.items().last().unwrap().id).is_none(), "songs added later aren't the playlist's");
+        q.set(songs(2), 0, "Other", false);
+        assert!(q.playlist.is_none());
     }
 
     #[test]

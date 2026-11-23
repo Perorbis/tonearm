@@ -383,7 +383,7 @@ pub fn view(s: &App, t: &Theme, w: f32) -> El {
     let hist = s.settings.history;
     c = c.child(setting(
         tr("Listening history"),
-        tr("Keeps what you play, and when, on this computer for the History page. Nothing leaves it."),
+        tr("Keeps what you play, and when, on this computer for the History and Statistics pages. Nothing leaves it."),
         switch("history-on", hist, t).on_press(move |s: &mut App| s.set_history_enabled(!hist)),
         t,
     ));

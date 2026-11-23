@@ -308,6 +308,10 @@ pub struct App {
     pub history: crate::history::History,
     /// Every song's lyrics, for search, when that's on.
     pub lyric_search: lyric_search::LyricSearch,
+    /// Everything heard here, for the Statistics page.
+    pub listens: crate::listens::Log,
+    /// The song being heard, until it ends and goes in the log.
+    pub listening: Option<crate::listens::Listen>,
     /// How many plays the History page shows.
     pub history_shown: usize,
     /// The connection is metered (mobile internet, a phone's hotspot).
@@ -355,6 +359,8 @@ pub struct App {
     pub stats: Load<stats::LibraryStats>,
     /// A count is running (a refresh keeps the last one showing meanwhile).
     pub stats_busy: bool,
+    /// What was heard on this computer, while the Statistics page shows.
+    pub device_stats: Load<stats::DeviceStats>,
     /// New versions: looking, downloading, and the one waiting for the quit.
     pub updates: updates::Updates,
 }
@@ -378,6 +384,8 @@ impl App {
         offline.set_account(&settings.tag());
         let mut history = crate::history::History::new(dirs.history());
         history.set_account(&settings.tag());
+        let mut listens = crate::listens::Log::new(dirs.listens());
+        listens.set_account(&settings.tag(), history.file());
         let mut lyrics = lyric_search::LyricSearch::new(dirs.lyrics());
         lyrics.set_account(&settings.tag());
         let streams = dirs.streams();
@@ -471,6 +479,8 @@ impl App {
             eq_browser: None,
             offline,
             history,
+            listens,
+            listening: None,
             lyric_search: lyrics,
             history_shown: 200,
             offline_mode: false,
@@ -492,6 +502,7 @@ impl App {
             session: stats::Session::default(),
             stats: Load::Idle,
             stats_busy: false,
+            device_stats: Load::Idle,
             updates: updates::Updates::new(),
         };
         app.art.set_budget_mb(app.settings.art_memory_mb);
@@ -553,6 +564,9 @@ impl App {
         if route != Route::History {
             self.history.entries = None;
             self.history_shown = 200;
+        }
+        if route != Route::Stats {
+            self.device_stats = Load::Idle;
         }
         let old = std::mem::replace(&mut self.route, route);
         self.back.push(old);

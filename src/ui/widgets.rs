@@ -222,6 +222,23 @@ impl App {
         let (songs, name) = self.list_songs(list);
         let at = if songs.get(index).is_some_and(|s| s.id == id) { index } else { songs.iter().position(|s| s.id == id).unwrap_or(0) };
         self.play_songs(songs, at, name, false);
+        self.mark_playlist(list);
+    }
+
+    /// Plays all of `list`, shuffled or in order.
+    pub fn play_list(&mut self, list: &ListRef, shuffle: bool) {
+        let (songs, name) = self.list_songs(list);
+        self.play_songs(songs, 0, name, shuffle);
+        self.mark_playlist(list);
+    }
+
+    /// The queue just started is the playlist `list`, when it's one, for its play count.
+    fn mark_playlist(&mut self, list: &ListRef) {
+        if let ListRef::Playlist(id) = list {
+            let name = self.queue.source.clone();
+            let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+            self.queue.mark_playlist(id, &name, at);
+        }
     }
 
     pub fn play_album(&mut self, id: &str, shuffle: bool) {

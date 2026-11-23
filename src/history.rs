@@ -139,17 +139,20 @@ pub fn day_of(at: u64, now: u64, offset: i64) -> (i64, String) {
             let weekdays = [tr("Thursday"), tr("Friday"), tr("Saturday"), tr("Sunday"), tr("Monday"), tr("Tuesday"), tr("Wednesday")];
             weekdays[day.rem_euclid(7) as usize].to_string()
         }
-        _ => {
-            let (y, m, d) = civil(day);
-            let months = [
-                tr("January"), tr("February"), tr("March"), tr("April"), tr("May"), tr("June"),
-                tr("July"), tr("August"), tr("September"), tr("October"), tr("November"), tr("December"),
-            ];
-            let month = months[(m - 1) as usize];
-            trf("{d} {month} {y}", &[("d", &d), ("month", &month), ("y", &y)])
-        }
+        _ => date_label(day),
     };
     (day, label)
+}
+
+/// A day (days since the epoch) as "3 March 2025".
+pub fn date_label(day: i64) -> String {
+    let (y, m, d) = civil(day);
+    let months = [
+        tr("January"), tr("February"), tr("March"), tr("April"), tr("May"), tr("June"),
+        tr("July"), tr("August"), tr("September"), tr("October"), tr("November"), tr("December"),
+    ];
+    let month = months[(m - 1) as usize];
+    trf("{d} {month} {y}", &[("d", &d), ("month", &month), ("y", &y)])
 }
 
 /// The time of day, "21:07", in local time.

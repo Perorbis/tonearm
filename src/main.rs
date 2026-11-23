@@ -17,6 +17,7 @@ mod config;
 mod media;
 mod network;
 mod history;
+mod listens;
 mod lyric_index;
 mod i18n;
 mod offline;
@@ -63,7 +64,10 @@ fn main() {
             devices.update(move |s: &mut App, _| s.devices = list);
         });
     })
-    .on_close(|s: &mut App, _| s.sync_queue_blocking())
+    .on_close(|s: &mut App, _| {
+        s.finish_listen();
+        s.sync_queue_blocking();
+    })
     .on_quit(|s: &mut App, _| s.install_update())
     .run();
 }
