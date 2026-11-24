@@ -127,7 +127,7 @@ pub fn album(s: &App, id: &str, t: &Theme, w: f32) -> El {
     let (dsongs, dname) = (a.songs.clone(), a.name.clone());
     let cover = widgets::cover(s, &a.cover_art, cover_pt, 10.0, t).key("album-cover").cursor(Cursor::Grab).help(tr("Drag to a playlist or the queue")).on_drag(move |s: &mut App, d: &mut rune::Drag, tx: &mut Tx| {
         let (songs, label) = (dsongs.clone(), dname.clone());
-        s.on_drag_songs(d, tx, move |_| crate::app::drag::Dragging { songs, label, queue_id: None, playlist_row: None, at: [0.0, 0.0], target: None })
+        s.on_drag_songs(d, tx, move |_| crate::app::drag::Dragging { songs, label, queue_id: None, playlist_row: None, at: [0.0, 0.0], target: None, item: None })
     });
     let mut page = col().w_full().pb(48.0).child(hero(s, cover, caption, &a.name, lines, buttons, &a.cover_art, t));
     let discs: std::collections::BTreeSet<u32> = a.songs.iter().map(|x| x.disc_number.max(1)).collect();
@@ -377,15 +377,7 @@ pub fn playlist_menu(s: &mut App, id: &str, name: &str, anchor: impl Into<rune::
         .item(PopupItem::new("download", if s.offline.has_playlist(id) { tr("Remove Download") } else { tr("Download") }))
         .item(PopupItem::new("share", tr("Copy Share Link")));
     let current = s.folder_of(id).map(|f| f.id.clone());
-    let mut folders = PopupMenu::new();
-    for f in s.folders() {
-        folders = folders.item(PopupItem::new(format!("folder:{}", f.id), f.name.clone()).checked(current.as_deref() == Some(f.id.as_str())));
-    }
-    if !s.folders().is_empty() {
-        folders = folders.separator();
-    }
-    folders = folders.item(PopupItem::new("folder-new", tr("New Folder…"))).item(PopupItem::new("folder-none", tr("Out of the Folder")).enabled(current.is_some()));
-    menu = menu.submenu(tr("Move to Folder"), folders);
+    menu = menu.submenu(tr("Move to Folder"), move_to_folder_menu(s, None, current.as_deref()));
     if editable {
         menu = menu.separator().item(PopupItem::new("rename", tr("Rename…"))).item(PopupItem::new("delete", trf("Delete “{name}”", &[("name", &name)])));
     }
@@ -411,7 +403,7 @@ pub fn playlist_menu(s: &mut App, id: &str, name: &str, anchor: impl Into<rune::
             }
         }
         Some("delete") => s.delete_playlist(&id),
-        Some("folder-new") => drop(s.new_folder(Some(&id))),
+        Some("folder-new") => drop(s.new_folder(Some(&id), None)),
         Some("folder-none") => s.move_to_folder(&id, None),
         Some(other) => {
             if let Some(folder) = other.strip_prefix("folder:") {
@@ -422,10 +414,27 @@ pub fn playlist_menu(s: &mut App, id: &str, name: &str, anchor: impl Into<rune::
     });
 }
 
-/// A playlist folder's menu: a playlist in it, rename, delete.
-pub fn folder_menu(_: &mut App, id: &str, anchor: PointerPress, tx: &mut Tx) {
+/// "Move to Folder": every folder (by its path, `current` checked) but `except` and the
+/// folders in it, then a new folder, and out of the folder.
+fn move_to_folder_menu(s: &App, except: Option<&str>, current: Option<&str>) -> PopupMenu {
+    let mut folders = PopupMenu::new();
+    let choices = s.folder_choices(except);
+    for (id, path) in &choices {
+        folders = folders.item(PopupItem::new(format!("folder:{id}"), path.clone()).checked(current == Some(id.as_str())));
+    }
+    if !choices.is_empty() {
+        folders = folders.separator();
+    }
+    folders.item(PopupItem::new("folder-new", tr("New Folder…"))).item(PopupItem::new("folder-none", tr("Out of the Folder")).enabled(current.is_some()))
+}
+
+/// A playlist folder's menu: a playlist or folder in it, move it, rename, delete.
+pub fn folder_menu(s: &mut App, id: &str, anchor: PointerPress, tx: &mut Tx) {
+    let parent = s.folder_parent(id).map(str::to_string);
     let menu = PopupMenu::new()
         .item(PopupItem::new("new", tr("New Playlist in Folder")))
+        .item(PopupItem::new("new-folder", tr("New Folder in Folder")))
+        .submenu(tr("Move to Folder"), move_to_folder_menu(s, Some(id), parent.as_deref()))
         .item(PopupItem::new("rename", tr("Rename…")))
         .separator()
         .item(PopupItem::new("delete", tr("Delete Folder (Keeps Its Playlists)")));
@@ -435,8 +444,19 @@ pub fn folder_menu(_: &mut App, id: &str, anchor: PointerPress, tx: &mut Tx) {
             s.pending_folder = Some(id.clone());
             s.new_playlist(vec![]);
         }
+        Some("new-folder") => drop(s.new_folder(None, Some(&id))),
+        Some("folder-new") => {
+            let made = s.new_folder(None, parent.as_deref());
+            s.move_folder(&id, Some(&made));
+        }
+        Some("folder-none") => drop(s.move_folder(&id, None)),
         Some("rename") => s.start_folder_rename(&id),
         Some("delete") => s.delete_folder(&id),
+        Some(other) => {
+            if let Some(folder) = other.strip_prefix("folder:") {
+                s.move_folder(&id, Some(folder));
+            }
+        }
         _ => {}
     });
 }

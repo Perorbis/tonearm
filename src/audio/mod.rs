@@ -26,7 +26,7 @@ use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use convert::Converter;
 use decode::{Format, TrackDecoder};
@@ -285,6 +285,8 @@ struct Worker {
     last_segment: Option<Segment>,
     last_second: i64,
     error: Option<String>,
+    /// When `recover_output` last asked whether the system default moved.
+    default_checked: Instant,
 }
 
 impl Worker {
@@ -329,6 +331,7 @@ impl Worker {
             last_segment: None,
             last_second: -1,
             error: None,
+            default_checked: Instant::now(),
         }
     }
 
@@ -631,9 +634,16 @@ impl Worker {
         }
     }
 
-    /// The device went away or changed: reopen and carry on from where the ear is.
+    /// The device went away or changed, or (Windows) the system default it follows is now
+    /// another device: reopen and carry on from where the ear is.
     fn recover_output(&mut self) {
-        if self.output.as_ref().is_some_and(|o| o.failed()) {
+        let Some(out) = &self.output else { return };
+        let mut lost = out.failed();
+        if !lost && self.default_checked.elapsed() >= Duration::from_secs(1) {
+            self.default_checked = Instant::now();
+            lost = out.default_moved();
+        }
+        if lost {
             self.reopen_here();
         }
     }

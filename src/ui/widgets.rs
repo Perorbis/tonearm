@@ -385,6 +385,7 @@ pub fn track_row(s: &App, song: &Song, ctx: RowCtx, t: &Theme, w: f32) -> El {
                 songs: vec![song],
                 at: [0.0, 0.0],
                 target: None,
+                item: None,
             })
         })
         .child(icon(&icons::GRIP, 12.0).color(t.text3));

@@ -191,6 +191,10 @@ pub struct PlaylistFolder {
     pub playlists: Vec<String>,
     /// Shown closed.
     pub collapsed: bool,
+    /// The folder it's in (`None`: at the top level). Folders in a folder list in the order of
+    /// the account's folder list.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub parent: Option<String>,
 }
 
 /// One filter of a parametric EQ.
