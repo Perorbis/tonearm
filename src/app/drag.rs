@@ -103,17 +103,30 @@ fn target_of(picked: &Picked, playlist_page: Option<&str>) -> Option<Target> {
 impl App {
     /// A grip's drag handler: starts, follows and drops `what`.
     pub fn on_drag_songs(&mut self, d: &mut Drag, tx: &mut Tx, make: impl FnOnce(&App) -> Dragging) {
+        self.drag_songs(d, tx, 0.0, make);
+    }
+
+    /// A whole row's drag handler: like [`App::on_drag_songs`], but the drag starts only once
+    /// the pointer has moved `slop` points, so a click on the row stays a click.
+    pub fn drag_songs(&mut self, d: &mut Drag, tx: &mut Tx, slop: f32, make: impl FnOnce(&App) -> Dragging) {
         let at = d.window_point();
+        let start = |s: &mut App, tx: &mut Tx| {
+            let mut drag = make(s);
+            drag.at = at;
+            s.drag = Some(drag);
+            tx.instant();
+        };
         match d.phase {
             Phase::Down => {
-                let mut drag = make(self);
-                drag.at = at;
-                self.drag = Some(drag);
-                tx.instant();
+                if slop <= 0.0 {
+                    start(self, tx);
+                }
             }
             Phase::Move => {
-                if let Some(dr) = &mut self.drag {
-                    dr.at = at;
+                match &mut self.drag {
+                    Some(dr) => dr.at = at,
+                    None if d.dx.hypot(d.dy) >= slop => start(self, tx),
+                    None => return,
                 }
                 tx.instant();
                 tx.element_at(at[0], at[1], |s: &mut App, picked, _| {
@@ -133,9 +146,11 @@ impl App {
                 });
             }
             Phase::Up => {
-                let drag = self.drag.take();
-                if let Some(dr) = drag.filter(|_| !d.cancelled()) {
-                    self.drop_songs(dr);
+                if self.drag.as_ref().is_some_and(|dr| dr.item.is_none()) {
+                    let drag = self.drag.take();
+                    if let Some(dr) = drag.filter(|_| !d.cancelled()) {
+                        self.drop_songs(dr);
+                    }
                 }
             }
         }

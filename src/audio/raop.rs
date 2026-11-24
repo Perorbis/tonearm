@@ -25,6 +25,9 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use super::output::{Feeder, OutShared};
 
 pub const RATE: u32 = 44_100;
+/// What opening a speaker that takes only AirPlay 2 with pairing fails with: a Mac's AirPlay
+/// Receiver, for one, pairs without showing a code, and Tonearm sends AirPlay 1.
+pub const NEEDS_PAIRING: &str = "AirPlay: it only takes AirPlay 2 with pairing (as a Mac's AirPlay Receiver does), which Tonearm can't send yet";
 const FRAMES: usize = 352;
 /// How far ahead of the speaker's clock the sender runs, in frames: the delay iTunes uses.
 const LATENCY: u64 = 88_200;
@@ -163,7 +166,7 @@ impl Rtsp {
         match r.status {
             200 => Ok(r),
             401 => Err("AirPlay: the speaker asks for a password, which Tonearm doesn't support yet".into()),
-            403 | 470 => Err("AirPlay: the speaker asks for pairing (a PIN or AirPlay 2), which Tonearm doesn't support yet".into()),
+            403 | 470 => Err(NEEDS_PAIRING.into()),
             453 => Err("AirPlay: the speaker is busy playing from another device".into()),
             n => Err(format!("AirPlay: the speaker refused {method} ({n})")),
         }

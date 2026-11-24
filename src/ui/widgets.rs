@@ -363,19 +363,12 @@ pub fn track_row(s: &App, song: &Song, ctx: RowCtx, t: &Theme, w: f32) -> El {
         None => artist,
     });
     // A grip at the row's start, on hover: drag the song to a playlist, into the queue, or (in
-    // the queue and a playlist in its own order) to another place.
+    // the queue and a playlist in its own order) to another place. A queue entry also drags from
+    // anywhere on its row, once the pointer has moved a little.
     let (gsong, gctx) = (song.clone(), ctx.clone());
-    let grip = el()
-        .key("grip")
-        .size(12.0, 26.0)
-        .absolute(0.0, (super::theme::ROW_H - 26.0) / 2.0)
-        .center()
-        .cursor(Cursor::Grab)
-        .label(tr("Drag"))
-        .group_opacity(0.0, 0.7)
-        .on_drag(move |s: &mut App, d: &mut rune::Drag, tx: &mut Tx| {
-            let (song, ctx) = (gsong.clone(), gctx.clone());
-            s.on_drag_songs(d, tx, move |s: &App| crate::app::drag::Dragging {
+    let drag_song = move |s: &mut App, d: &mut rune::Drag, tx: &mut Tx, slop: f32| {
+        let (song, ctx) = (gsong.clone(), gctx.clone());
+        s.drag_songs(d, tx, slop, move |s: &App| crate::app::drag::Dragging {
                 label: song.title.clone(),
                 queue_id: ctx.queue_id,
                 playlist_row: match &ctx.list {
@@ -387,7 +380,17 @@ pub fn track_row(s: &App, song: &Song, ctx: RowCtx, t: &Theme, w: f32) -> El {
                 target: None,
                 item: None,
             })
-        })
+    };
+    let row_drag = drag_song.clone();
+    let grip = el()
+        .key("grip")
+        .size(12.0, 26.0)
+        .absolute(0.0, (super::theme::ROW_H - 26.0) / 2.0)
+        .center()
+        .cursor(Cursor::Grab)
+        .label(tr("Drag"))
+        .group_opacity(0.0, 0.7)
+        .on_drag(move |s: &mut App, d: &mut rune::Drag, tx: &mut Tx| drag_song(s, d, tx, 0.0))
         .child(icon(&icons::GRIP, 12.0).color(t.text3));
     // Where a dragged song would land: a line above this row.
     let drop_here = s.drag.as_ref().and_then(|d| d.target.as_ref()).is_some_and(|tg| match (tg, &ctx.list) {
@@ -410,6 +413,9 @@ pub fn track_row(s: &App, song: &Song, ctx: RowCtx, t: &Theme, w: f32) -> El {
         .child(grip)
         .child(el().size(lead_w, 36.0).center().child(lead).child(play))
         .child(titles);
+    if ctx.queue_id.is_some() {
+        r = r.on_drag(move |s: &mut App, d: &mut rune::Drag, tx: &mut Tx| row_drag(s, d, tx, 4.0));
+    }
     if drop_here {
         r = r.child(el().absolute(0.0, -1.0).size(w - 4.0, 2.0).radius(1.0).fill(t.accent));
     }
