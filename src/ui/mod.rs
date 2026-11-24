@@ -185,7 +185,15 @@ fn playlists_button(s: &App, t: &Theme) -> El {
         .on_press_tx(|s: &mut App, tx: &mut Tx| {
             let mut menu = rune::PopupMenu::new();
             if let Load::Ready(pls) = &s.playlists {
-                for p in pls {
+                let (groups, loose) = crate::app::sidebar::arrange(s.folders(), pls);
+                for (f, inside) in groups {
+                    let mut sub = rune::PopupMenu::new();
+                    for p in &inside {
+                        sub = sub.item(rune::PopupItem::new(format!("pl:{}", p.id), p.name.clone()));
+                    }
+                    menu = menu.submenu_enabled(f.name.clone(), sub, !inside.is_empty());
+                }
+                for p in loose {
                     menu = menu.item(rune::PopupItem::new(format!("pl:{}", p.id), p.name.clone()));
                 }
                 if !pls.is_empty() {
@@ -206,27 +214,114 @@ fn playlists_button(s: &App, t: &Theme) -> El {
         .child(icon(&icons::PLAYLIST, 17.0).color(if active { t.accent } else { t.text2 }))
 }
 
+/// A sidebar page's icon, by its key.
+pub fn page_icon(key: &str) -> &'static rune::Icon {
+    match key {
+        "albums" => &icons::ALBUM,
+        "artists" => &icons::ARTIST,
+        "songs" => &icons::SONGS,
+        "genres" => &icons::GENRES,
+        "favorites" => &icons::HEART,
+        "history" => &icons::HISTORY,
+        "downloads" => &icons::DOWNLOAD,
+        "stats" => &icons::CHART,
+        "playlists" => &icons::PLAYLIST,
+        _ => &icons::HOME,
+    }
+}
+
+/// Right-click on a sidebar page or section: hide it, or arrange the sidebar.
+fn sidebar_menu(key: &'static str, anchor: PointerPress, tx: &mut Tx) {
+    let menu = rune::PopupMenu::new().item(rune::PopupItem::new("hide", tr("Hide from Sidebar"))).item(rune::PopupItem::new("customize", tr("Customize Sidebar…")));
+    tx.popup_menu(menu, anchor, move |s: &mut App, picked, _| match picked {
+        Some("hide") => {
+            s.set_sidebar_shown(key, false);
+            s.toast(tr("Hidden. Settings → Sidebar brings it back."));
+        }
+        Some("customize") => s.navigate(Route::Settings),
+        _ => {}
+    });
+}
+
+fn playlist_row(s: &App, p: &crate::subsonic::Playlist, indent: f32, t: &Theme) -> El {
+    let active = s.route == Route::Playlist(p.id.clone()) && !s.now_playing;
+    let dropping = s.drag.as_ref().and_then(|d| d.target.as_ref()) == Some(&crate::app::drag::Target::Playlist(p.id.clone()));
+    let id = p.id.clone();
+    let (mid, mname) = (p.id.clone(), p.name.clone());
+    row()
+        .key(format!("pl-{}", p.id))
+        .h(32.0)
+        .pl(10.0 + indent)
+        .pr(10.0)
+        .gap(10.0)
+        .center_y()
+        .radius(8.0)
+        .fill(if dropping { t.accent_soft } else if active { t.selected } else { Color::TRANSPARENT })
+        .hover(t.hover)
+        .cursor(Cursor::Pointer)
+        .on_press(move |s: &mut App| s.navigate(Route::Playlist(id.clone())))
+        .on_secondary_press(move |s: &mut App, pp: PointerPress, tx: &mut Tx| detail::sidebar_playlist_menu(s, &mid, &mname, pp, tx))
+        .child(icon(if p.is_smart(&s.settings.user) { &icons::SMART } else { &icons::PLAYLIST }, 15.0).color(if active { t.accent } else { t.text3 }))
+        .child(text(p.name.clone()).font(ty::NAV).color(if active { t.text } else { t.text2 }).truncate().grow(1.0).min_w(0.0))
+}
+
+fn folder_row(s: &App, f: &crate::config::PlaylistFolder, count: usize, t: &Theme) -> El {
+    let (id, mid) = (f.id.clone(), f.id.clone());
+    let editing = s.folder_edit.as_ref().filter(|(fid, _)| *fid == f.id);
+    let name: El = match editing {
+        Some((_, edit)) => text_input(edit, ty::NAV)
+            .key("folder-name")
+            .single_line()
+            .on_edit(|s: &mut App| match s.folder_edit.as_mut() {
+                Some((_, e)) => e,
+                None => &mut s.search,
+            })
+            .on_submit(|s: &mut App, _| s.commit_folder_rename())
+            .color(t.text)
+            .grow(1.0)
+            .min_w(0.0)
+            .px(6.0)
+            .radius(6.0)
+            .fill(t.field)
+            .focus_within_ring(2.0, 0.0, t.accent),
+        None => text(f.name.clone()).font(ty::NAV).color(t.text2).truncate().grow(1.0).min_w(0.0),
+    };
+    let mut r = row()
+        .key(format!("folder-{}", f.id))
+        .h(32.0)
+        .px(10.0)
+        .gap(8.0)
+        .center_y()
+        .radius(8.0)
+        .hover(t.hover)
+        .cursor(Cursor::Pointer)
+        .role("button")
+        .label(f.name.clone())
+        .on_press(move |s: &mut App| s.toggle_folder(&id))
+        .on_secondary_press(move |s: &mut App, pp: PointerPress, tx: &mut Tx| detail::folder_menu(s, &mid, pp, tx))
+        .child(icon(if f.collapsed { &icons::CHEVRON_RIGHT } else { &icons::CHEVRON_DOWN }, 11.0).color(t.text3))
+        .child(icon(&icons::FOLDER, 15.0).color(t.text3))
+        .child(name);
+    if f.collapsed && count > 0 {
+        r = r.child(text(count.to_string()).font(ty::NUM).color(t.text3));
+    }
+    r
+}
+
 fn sidebar(s: &App, cx: &mut Cx<App>, t: &Theme, compact: bool, width: f32) -> El {
     let insets = cx.chrome_insets();
     let top = TOPBAR_H.max(insets.height);
-    let items: [(&str, &str, &'static rune::Icon, Route); 9] = [
-        ("nav-home", "Home", &icons::HOME, Route::Home),
-        ("nav-albums", "Albums", &icons::ALBUM, Route::Albums),
-        ("nav-artists", "Artists", &icons::ARTIST, Route::Artists),
-        ("nav-songs", "Songs", &icons::SONGS, Route::Songs),
-        ("nav-genres", "Genres", &icons::GENRES, Route::Genres),
-        ("nav-favorites", "Favorites", &icons::HEART, Route::Favorites),
-        ("nav-history", "History", &icons::HISTORY, Route::History),
-        ("nav-downloads", "Downloads", &icons::DOWNLOAD, Route::Downloads),
-        ("nav-stats", "Statistics", &icons::CHART, Route::Stats),
-    ];
     let mut nav = col().gap(2.0);
     if compact {
         nav = nav.items_center();
     }
-    for (key, label, ic, route) in items {
-        nav = nav.child(nav_item(s, key, tr(label), ic, route, t, compact));
+    for key in s.sidebar_pages() {
+        nav = nav.child(
+            nav_item(s, &format!("nav-{key}"), crate::app::sidebar::label(key), page_icon(key), crate::app::sidebar::route(key), t, compact)
+                .on_secondary_press(move |_: &mut App, pp: PointerPress, tx: &mut Tx| sidebar_menu(key, pp, tx)),
+        );
     }
+    let show_playlists = s.sidebar_shows(crate::app::sidebar::PLAYLISTS);
     let foot = row().w_full().py(12.0).gap(8.0).center_y().border_sides([1.0, 0.0, 0.0, 0.0], t.line);
     let settings = nav_item(s, "nav-settings", tr("Settings"), &icons::SETTINGS, Route::Settings, t, compact);
     let side = col().key("sidebar").w(width).h_full().fill(t.sidebar).border_sides([0.0, 1.0, 0.0, 0.0], t.line);
@@ -235,48 +330,52 @@ fn sidebar(s: &App, cx: &mut Cx<App>, t: &Theme, compact: bool, width: f32) -> E
         // Icons only: search moves to the top bar, the playlists into a menu.
         return side
             .child(el().w_full().h(top).window_drag())
-            .child(col().w_full().grow(1.0).min_h(0.0).items_center().scroll(ScrollSpec { stick_bottom: false }).child(nav.child(el().h(14.0)).child(playlists_button(s, t)).pb(16.0)))
+            .child(col().w_full().grow(1.0).min_h(0.0).items_center().scroll(ScrollSpec { stick_bottom: false }).child(nav.child(el().h(14.0)).child(if show_playlists { playlists_button(s, t) } else { el() }).pb(16.0)))
             .child(foot.justify_center().child(settings));
     }
 
-    nav = nav.child(
-        row()
-            .mt(22.0)
-            .mb(4.0)
-            .px(10.0)
-            .justify_between()
-            .center_y()
-            .child(text(tr("PLAYLISTS")).font(ty::CAPTION).color(t.text3))
-            .child(widgets::icon_button("new-playlist", &icons::PLUS, 13.0, t.text2, t, tr("New Playlist")).on_press(|s: &mut App| s.new_playlist(vec![]))),
-    );
     let mut lists = col().gap(1.0);
-    match &s.playlists {
-        Load::Ready(pls) if !pls.is_empty() => {
-            for p in pls {
-                let active = s.route == Route::Playlist(p.id.clone()) && !s.now_playing;
-                let dropping = s.drag.as_ref().and_then(|d| d.target.as_ref()) == Some(&crate::app::drag::Target::Playlist(p.id.clone()));
-                let id = p.id.clone();
-                let (mid, mname) = (p.id.clone(), p.name.clone());
-                lists = lists.child(
-                    row()
-                        .key(format!("pl-{}", p.id))
-                        .h(32.0)
-                        .px(10.0)
-                        .gap(10.0)
-                        .center_y()
-                        .radius(8.0)
-                        .fill(if dropping { t.accent_soft } else if active { t.selected } else { Color::TRANSPARENT })
-                        .hover(t.hover)
-                        .cursor(Cursor::Pointer)
-                        .on_press(move |s: &mut App| s.navigate(Route::Playlist(id.clone())))
-                        .on_secondary_press(move |s: &mut App, pp: PointerPress, tx: &mut Tx| detail::sidebar_playlist_menu(s, &mid, &mname, pp, tx))
-                        .child(icon(if p.is_smart(&s.settings.user) { &icons::SMART } else { &icons::PLAYLIST }, 15.0).color(if active { t.accent } else { t.text3 }))
-                        .child(text(p.name.clone()).font(ty::NAV).color(if active { t.text } else { t.text2 }).truncate().grow(1.0).min_w(0.0)),
-                );
+    if show_playlists {
+        nav = nav.child(
+            row()
+                .key("playlists-header")
+                .mt(22.0)
+                .mb(4.0)
+                .px(10.0)
+                .justify_between()
+                .center_y()
+                .on_secondary_press(|_: &mut App, pp: PointerPress, tx: &mut Tx| sidebar_menu(crate::app::sidebar::PLAYLISTS, pp, tx))
+                .child(text(tr("PLAYLISTS")).font(ty::CAPTION).color(t.text3))
+                .child(widgets::icon_button("new-playlist", &icons::PLUS, 13.0, t.text2, t, tr("New Playlist or Folder")).on_press_tx(|_: &mut App, tx: &mut Tx| {
+                    let menu = rune::PopupMenu::new().item(rune::PopupItem::new("playlist", tr("New Playlist"))).item(rune::PopupItem::new("folder", tr("New Folder")));
+                    tx.popup_menu(menu, "new-playlist", |s: &mut App, picked, _| match picked {
+                        Some("playlist") => s.new_playlist(vec![]),
+                        Some("folder") => drop(s.new_folder(None)),
+                        _ => {}
+                    });
+                })),
+        );
+        match &s.playlists {
+            Load::Ready(pls) if !pls.is_empty() || !s.folders().is_empty() => {
+                let (groups, loose) = crate::app::sidebar::arrange(s.folders(), pls);
+                for (f, inside) in groups {
+                    lists = lists.child(folder_row(s, f, inside.len(), t));
+                    if !f.collapsed {
+                        if inside.is_empty() {
+                            lists = lists.child(text(tr("Empty: move playlists here from their menu")).font(ty::SMALL).color(t.text3).pl(48.0).pr(10.0).py(6.0).wrap());
+                        }
+                        for p in inside {
+                            lists = lists.child(playlist_row(s, p, 22.0, t));
+                        }
+                    }
+                }
+                for p in loose {
+                    lists = lists.child(playlist_row(s, p, 0.0, t));
+                }
             }
+            Load::Ready(_) => lists = lists.child(text(tr("No playlists yet")).font(ty::SMALL).color(t.text3).px(10.0).py(6.0)),
+            _ => {}
         }
-        Load::Ready(_) => lists = lists.child(text(tr("No playlists yet")).font(ty::SMALL).color(t.text3).px(10.0).py(6.0)),
-        _ => {}
     }
     side.child(el().w_full().h(top).window_drag().pl(insets.leading.max(16.0) + 8.0).center_y().child(if insets.leading > 0.0 { el() } else { wordmark(t, 22.0) }))
         .child(el().px(12.0).pb(14.0).child(search_field(s, t)))
@@ -465,6 +564,7 @@ pub fn on_key(s: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {
         Key::Escape if s.cast_picker.open => s.close_cast_picker(),
         Key::Escape if s.now_playing => s.now_playing = false,
         Key::Escape if s.renaming.is_some() => s.renaming = None,
+        Key::Escape if s.folder_edit.is_some() => s.folder_edit = None,
         _ => return s.run_shortcut(ev, tx),
     }
     true

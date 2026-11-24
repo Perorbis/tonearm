@@ -134,6 +134,11 @@ impl Client {
         Client { creds, agent: agent(Duration::from_secs(30)) }
     }
 
+    /// The server's address ("https://music.example.com") and the user signed in.
+    pub fn account(&self) -> (String, String) {
+        (self.creds.server.clone(), self.creds.user.clone())
+    }
+
 
     fn auth_query(&self) -> String {
         format!(

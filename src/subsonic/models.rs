@@ -103,6 +103,8 @@ pub struct Album {
     pub created: String,
     pub play_count: u64,
     pub user_rating: u8,
+    /// The MusicBrainz release (OpenSubsonic), when tagged.
+    pub music_brainz_id: String,
     #[serde(rename = "song")]
     pub songs: Vec<Song>,
 }
@@ -117,6 +119,8 @@ pub struct Artist {
     pub artist_image_url: String,
     pub starred: Option<String>,
     pub user_rating: u8,
+    /// The MusicBrainz artist (OpenSubsonic), when tagged.
+    pub music_brainz_id: String,
     #[serde(rename = "album")]
     pub albums: Vec<Album>,
 }

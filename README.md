@@ -70,6 +70,19 @@ Electron.
   device (and Tonearm resumes yours at launch).
 - **Radio from any song or artist:** the server's similar songs, topped up from the artist and
   the genre, and extended automatically as it plays.
+- **Playlist folders:** sort playlists into folders in the sidebar (+ beside PLAYLISTS, or a
+  playlist's menu → Move to Folder); open and close them, rename them, make a playlist right in
+  one. Folders are kept on this computer, per server account, since Navidrome has none.
+- **Your sidebar:** hide pages or the playlists (right-click → Hide from Sidebar) and reorder them
+  in Settings → Sidebar; hidden pages stay a ⌘/Ctrl+K or shortcut away.
+- **Last.fm and ListenBrainz:** Settings → Integrations connects your Navidrome account to them,
+  so the server scrobbles every song Tonearm reports. Last.fm opens in the browser to allow it;
+  ListenBrainz takes your user token. Tonearm asks for your Navidrome password once to sign in to
+  Navidrome's own API and never stores it.
+- **Lyrics from LRCLIB:** when the server has no lyrics for a song, Tonearm can look them up on
+  lrclib.net (off by default; sends only the title, artist, album and length).
+- **Open on Last.fm and MusicBrainz** from an album's or artist's menu (MusicBrainz pages when the
+  tags carry MusicBrainz ids, a search when they don't).
 - **Smart playlists:** Navidrome's smart playlists (`.nsp` files) are marked as such, refresh on
   each visit and stay read-only, as do other people's playlists.
 - **Listening history:** every song played past its halfway mark (or four minutes) is kept on
@@ -161,6 +174,8 @@ For development, `cargo run` opens the window on macOS, Windows or Linux.
 | Casting: discovery (mDNS, SSDP), Chromecast (Cast v2), UPnP AVTransport | `src/cast/`, `src/app/cast.rs` |
 | AirPlay output (RAOP: RTSP, RTP, uncompressed ALAC, timing and resends) | `src/audio/raop.rs` |
 | Listening history, keyboard shortcuts | `src/history.rs`, `src/app/shortcuts.rs` |
+| Sidebar pages and playlist folders | `src/app/sidebar.rs` |
+| Integrations: Navidrome's own API (Last.fm, ListenBrainz links), LRCLIB lyrics | `src/navidrome.rs`, `src/app/integrations.rs`, `src/lrclib.rs` |
 | Statistics: the listening log, counting it and the library | `src/listens.rs`, `src/app/stats.rs`, `src/ui/stats.rs` |
 | Translations (`tr`/`trf`, a table per language) | `src/i18n/` |
 

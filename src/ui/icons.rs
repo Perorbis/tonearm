@@ -121,6 +121,10 @@ icon!(PLUS, r#"<path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2"
 icon!(MORE, r#"<circle cx="5.5" cy="12" r="1.7" fill="currentColor"/><circle cx="12" cy="12" r="1.7" fill="currentColor"/><circle cx="18.5" cy="12" r="1.7" fill="currentColor"/>"#);
 icon!(BACK, r#"<path d="M14.5 5.5L8 12l6.5 6.5" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" fill="none"/>"#);
 icon!(FORWARD, r#"<path d="M9.5 5.5L16 12l-6.5 6.5" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" fill="none"/>"#);
+icon!(CHEVRON_RIGHT, r#"<path d="M9.5 6l6 6-6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>"#);
+icon!(CHEVRON_UP, r#"<path d="M6 14.5l6-6 6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>"#);
+icon!(FOLDER, r#"<path d="M3.5 7.5A2.5 2.5 0 0 1 6 5h3.2c.7 0 1.3.3 1.8.8l1.2 1.4h5.8a2.5 2.5 0 0 1 2.5 2.5v6.8a2.5 2.5 0 0 1-2.5 2.5H6a2.5 2.5 0 0 1-2.5-2.5V7.5Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" fill="none"/>"#);
+icon!(EXTERNAL, r#"<path d="M14 4.5h5.5V10M19.5 4.5L11 13M17 14v3.5a2 2 0 0 1-2 2H6.5a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2H10" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" fill="none"/>"#);
 icon!(CHEVRON_DOWN, r#"<path d="M6 9.5l6 6 6-6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>"#);
 pub static RADIO: Icon = Icon {
     name: "radio",

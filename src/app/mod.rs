@@ -13,6 +13,8 @@ pub mod sleep;
 pub mod playback;
 pub mod shortcuts;
 pub mod stats;
+pub mod sidebar;
+pub mod integrations;
 pub mod wave;
 pub mod updates;
 #[cfg(test)]
@@ -302,6 +304,14 @@ pub struct App {
     pub show_lyrics: bool,
     /// Text to put on the clipboard at the next frame (an answer can't reach `Tx` itself).
     pub pending_copy: Option<String>,
+    /// A page to open in the browser at the next frame, likewise.
+    pub pending_open: Option<String>,
+    /// Last.fm, ListenBrainz and LRCLIB.
+    pub integrations: integrations::Integrations,
+    /// A playlist folder being named in the sidebar.
+    pub folder_edit: Option<(String, TextEdit)>,
+    /// The folder the playlist being created goes into.
+    pub pending_folder: Option<String>,
     /// Albums and playlists kept on disk.
     pub offline: crate::offline::Offline,
     /// What was played here, and when.
@@ -486,6 +496,10 @@ impl App {
             offline_mode: false,
             metered: false,
             pending_copy: None,
+            pending_open: None,
+            integrations: integrations::Integrations::default(),
+            folder_edit: None,
+            pending_folder: None,
             sleep: None,
             sleep_from: None,
             sleep_fading: false,
@@ -674,6 +688,14 @@ pub fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
     }
     if let Some(text) = s.pending_copy.take() {
         tx.copy(text);
+    }
+    if let Some(url) = s.pending_open.take() {
+        let _ = tx.open_url(&url);
+    }
+    // A folder name being typed is kept when the field loses focus.
+    if s.folder_edit.as_ref().is_some_and(|(_, e)| !e.focused) {
+        s.commit_folder_rename();
+        changed = true;
     }
     if s.palette_poll() {
         changed = true;

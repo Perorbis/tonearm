@@ -181,6 +181,18 @@ pub fn tag(server: &str, user: &str) -> String {
     format!("{:012x}", h & 0xffff_ffff_ffff)
 }
 
+/// A folder of playlists in the sidebar.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PlaylistFolder {
+    pub id: String,
+    pub name: String,
+    /// Its playlists' ids, in order.
+    pub playlists: Vec<String>,
+    /// Shown closed.
+    pub collapsed: bool,
+}
+
 /// One filter of a parametric EQ.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct EqFilter {
@@ -285,6 +297,15 @@ pub struct Settings {
     pub language: String,
     /// Look for new versions, download them, and install them at the quit.
     pub auto_update: bool,
+    /// Sidebar items hidden from it, by key ("history", "playlists", …).
+    pub sidebar_hidden: Vec<String>,
+    /// The sidebar's pages in the order chosen, by key; pages missing go after them.
+    pub sidebar_order: Vec<String>,
+    /// Folders the playlists are sorted into, per account (by its tag). Kept on this computer:
+    /// the server has no folders.
+    pub playlist_folders: HashMap<String, Vec<PlaylistFolder>>,
+    /// When the server has no lyrics for a song, look them up on LRCLIB.
+    pub lrclib: bool,
     /// Where no keychain exists (Linux development builds).
     pub token: Option<String>,
     pub salt: Option<String>,
@@ -322,6 +343,10 @@ impl Default for Settings {
             shortcuts: HashMap::new(),
             language: String::new(),
             auto_update: true,
+            sidebar_hidden: Vec::new(),
+            sidebar_order: Vec::new(),
+            playlist_folders: HashMap::new(),
+            lrclib: false,
             token: None,
             salt: None,
         }

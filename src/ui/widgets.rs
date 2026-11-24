@@ -601,8 +601,12 @@ pub fn album_menu(s: &mut App, id: &str, artist_id: &str, anchor: impl Into<rune
         .submenu(tr("Rating"), stars)
         .item(PopupItem::new("download", if s.offline.has_album(id) { tr("Remove Download") } else { tr("Download") }))
         .item(PopupItem::new("share", tr("Copy Share Link")));
+    let menu = match s.album_pages.get(id).and_then(Load::ready) {
+        Some(a) if !a.artist.is_empty() => menu.submenu(tr("Open On"), web_links(&a.artist, Some(&a.name), &a.music_brainz_id)),
+        _ => menu,
+    };
     let (id, artist_id) = (id.to_string(), artist_id.to_string());
-    tx.popup_menu(menu, anchor, move |s: &mut App, picked, _| {
+    tx.popup_menu(menu, anchor, move |s: &mut App, picked, tx| {
         let Some(pick) = picked else { return };
         match pick {
             "play" => s.play_album(&id, false),
@@ -622,7 +626,9 @@ pub fn album_menu(s: &mut App, id: &str, artist_id: &str, anchor: impl Into<rune
             "download" => s.toggle_album_download(&id),
             "pl-new" => s.with_album_songs(&id, |s, songs| s.new_playlist(songs)),
             other => {
-                if let Some(p) = other.strip_prefix("pl:").map(str::to_string) {
+                if let Some(url) = other.strip_prefix("open:") {
+                    let _ = tx.open_url(url);
+                } else if let Some(p) = other.strip_prefix("pl:").map(str::to_string) {
                     s.with_album_songs(&id, move |s, songs| s.add_to_playlist(&p, songs));
                 } else if let Some(n) = other.strip_prefix("rate:").and_then(|n| n.parse().ok()) {
                     s.set_rating(&id, n);
@@ -630,6 +636,23 @@ pub fn album_menu(s: &mut App, id: &str, artist_id: &str, anchor: impl Into<rune
             }
         }
     });
+}
+
+/// Where an album (`album` given) or an artist is on the web: Last.fm, and MusicBrainz (its page
+/// when the tags name it, a search when they don't). Items are `open:<address>`.
+pub fn web_links(artist: &str, album: Option<&str>, mbid: &str) -> PopupMenu {
+    use crate::subsonic::encode;
+    let lastfm = match album {
+        Some(a) => format!("https://www.last.fm/music/{}/{}", encode(artist), encode(a)),
+        None => format!("https://www.last.fm/music/{}", encode(artist)),
+    };
+    let mb = match (album, mbid.is_empty()) {
+        (Some(_), false) => format!("https://musicbrainz.org/release/{}", encode(mbid)),
+        (None, false) => format!("https://musicbrainz.org/artist/{}", encode(mbid)),
+        (Some(a), true) => format!("https://musicbrainz.org/search?type=release&query={}", encode(&format!("{a} {artist}"))),
+        (None, true) => format!("https://musicbrainz.org/search?type=artist&query={}", encode(artist)),
+    };
+    PopupMenu::new().item(PopupItem::new(format!("open:{lastfm}"), "Last.fm")).item(PopupItem::new(format!("open:{mb}"), "MusicBrainz"))
 }
 
 /// Five stars to rate an album or artist (`id`) by; the lit star again clears the rating.

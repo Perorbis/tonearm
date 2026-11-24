@@ -117,6 +117,8 @@ impl App {
         self.history.set_account(&self.settings.tag());
         self.finish_listen();
         self.listens.set_account(&self.settings.tag(), self.history.file());
+        self.reset_integrations();
+        self.folder_edit = None;
         self.device_stats = Load::Idle;
         self.lyric_search.set_account(&self.settings.tag());
         self.offline_mode = false;
@@ -589,6 +591,9 @@ impl App {
         let ids: Vec<String> = songs.into_iter().map(|s| s.id).collect();
         self.fetch(move |c| c.create_playlist(&name, &ids), |s, r| match r {
             Ok(p) => {
+                if let Some(folder) = s.pending_folder.take() {
+                    s.move_to_folder(&p.id, Some(&folder));
+                }
                 s.load_playlists();
                 let id = p.id.clone();
                 s.renaming = Some((id.clone(), rune::TextEdit::new(&p.name)));
@@ -597,7 +602,10 @@ impl App {
                 }
                 s.navigate(Route::Playlist(id));
             }
-            Err(e) => s.toast(trf("Couldn't create the playlist: {e}", &[("e", &e)])),
+            Err(e) => {
+                s.pending_folder = None;
+                s.toast(trf("Couldn't create the playlist: {e}", &[("e", &e)]));
+            }
         });
     }
 
@@ -749,9 +757,17 @@ impl App {
         }
         self.lyrics.insert(song_id.to_string(), Load::Loading);
         let (key, id) = (song_id.to_string(), song_id.to_string());
-        self.fetch(move |c| c.lyrics(&id), move |s, r| {
-            s.lyrics.insert(key, Load::Ready(r.ok().flatten()));
-        });
+        // Asked of LRCLIB when the server has none, if that's on.
+        let fallback = self.settings.lrclib.then(|| self.queue.items().iter().find(|i| i.song.id == song_id).map(|i| i.song.clone())).flatten();
+        self.fetch(
+            move |c| {
+                let found = c.lyrics(&id)?;
+                Ok(found.or_else(|| fallback.as_ref().and_then(crate::lrclib::lookup)))
+            },
+            move |s, r| {
+                s.lyrics.insert(key, Load::Ready(r.ok().flatten()));
+            },
+        );
     }
 }
 
