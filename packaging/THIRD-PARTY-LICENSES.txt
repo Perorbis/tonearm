@@ -13,6 +13,9 @@ accesskit_macos 0.27.2 (https://github.com/AccessKit/accesskit)
     Copyright (c) The AccessKit contributors
 accesskit_windows 0.35.2 (https://github.com/AccessKit/accesskit)
     Copyright (c) The AccessKit contributors
+aead 0.6.1 (https://github.com/RustCrypto/traits)
+    Copyright (c) 2019-2026 The RustCrypto Project Developers
+    Copyright (c) 2019 MobileCoin, LLC
 allocator-api2 0.2.21 (https://github.com/zakarumych/allocator-api2)
     Copyright (c) Zakarum
 arboard 3.7.0 (https://github.com/1Password/arboard)
@@ -38,6 +41,8 @@ block 0.1.6 (http://github.com/SSheldon/rust-block)
     Copyright (c) Steven Sheldon
 block-buffer 0.10.4 (https://github.com/RustCrypto/utils)
     Copyright (c) 2018-2019 The RustCrypto Project Developers
+block-buffer 0.12.1 (https://github.com/RustCrypto/utils)
+    Copyright (c) 2018-2025 The RustCrypto Project Developers
 block2 0.5.1 (https://github.com/madsmtm/objc2)
     Copyright (c) Steven Sheldon, Mads Marquart
 block2 0.6.2 (https://github.com/madsmtm/objc2)
@@ -46,12 +51,22 @@ bytes 1.12.1 (https://github.com/tokio-rs/bytes)
     Copyright (c) 2018 Carl Lerche
 cfg-if 1.0.5 (https://github.com/rust-lang/cfg-if)
     Copyright (c) 2014 Alex Crichton
+chacha20 0.10.2 (https://github.com/RustCrypto/stream-ciphers)
+    Copyright (c) 2019-2026 The RustCrypto Project Developers
+chacha20poly1305 0.11.0 (https://github.com/RustCrypto/AEADs)
+    Copyright (c) 2019-2026 The RustCrypto Project Developers
+cipher 0.5.2 (https://github.com/RustCrypto/traits)
+    Copyright (c) 2016-2025 RustCrypto Developers
+cmov 0.5.4 (https://github.com/RustCrypto/utils)
+    Copyright (c) 2022-2026 The RustCrypto Project Developers
 cocoa 0.24.1 (https://github.com/servo/core-foundation-rs)
     Copyright (c) 2012-2013 Mozilla Foundation
 cocoa-foundation 0.1.2 (https://github.com/servo/core-foundation-rs)
     Copyright (c) 2012-2013 Mozilla Foundation
 color_quant 1.1.0 (https://github.com/image-rs/color_quant.git)
     Copyright (c) 2016 PistonDevelopers
+const-oid 0.10.3 (https://github.com/RustCrypto/formats)
+    Copyright (c) 2020-2026 The RustCrypto Project Developers
 core-foundation 0.10.1 (https://github.com/servo/core-foundation-rs)
     Copyright (c) 2012-2013 Mozilla Foundation
 core-foundation 0.9.4 (https://github.com/servo/core-foundation-rs)
@@ -74,14 +89,25 @@ crc32fast 1.5.5 (https://github.com/srijs/rust-crc32fast)
     Copyright (c) 2018 Sam Rijs, Alex Crichton and contributors
 crypto-common 0.1.7 (https://github.com/RustCrypto/traits)
     Copyright (c) 2021 RustCrypto Developers
+crypto-common 0.2.2 (https://github.com/RustCrypto/traits)
+    Copyright (c) 2021-2026 RustCrypto Developers
+ctutils 0.4.8 (https://github.com/RustCrypto/utils)
+    Copyright (c) 2025-2026 The RustCrypto Project Developers
 dasp_sample 0.11.0 (https://github.com/rustaudio/sample.git)
     Copyright (c) mitchmindtree
 der 0.8.3 (https://github.com/RustCrypto/formats)
     Copyright (c) 2020-2026 The RustCrypto Project Developers
+deranged 0.5.9 (https://github.com/jhpratt/deranged)
+    Copyright (c) 2024 Jacob Pratt et al.
 digest 0.10.7 (https://github.com/RustCrypto/traits)
+    Copyright (c) 2017 Artyom Pavlov
+digest 0.11.3 (https://github.com/RustCrypto/traits)
+    Copyright (c) 2017-2025 RustCrypto Developers
     Copyright (c) 2017 Artyom Pavlov
 dispatch 0.2.0 (http://github.com/SSheldon/rust-dispatch)
     Copyright (c) Steven Sheldon
+ed25519 3.0.0 (https://github.com/RustCrypto/signatures)
+    Copyright (c) 2018-2026 RustCrypto Developers
 encoding_rs 0.8.44 (https://github.com/hsivonen/encoding_rs)
     Copyright Mozilla Foundation
 equivalent 1.0.3 (https://github.com/indexmap-rs/equivalent)
@@ -137,10 +163,17 @@ hashbrown 0.16.1 (https://github.com/rust-lang/hashbrown)
     Copyright (c) 2016 Amanieu d'Antras
 hashbrown 0.17.1 (https://github.com/rust-lang/hashbrown)
     Copyright (c) 2016 Amanieu d'Antras
+hkdf 0.13.0 (https://github.com/RustCrypto/KDFs/)
+    Copyright (c) 2015-2018 Vlad Filippov
+    Copyright (c) 2018-2021 RustCrypto Developers
+hmac 0.13.0 (https://github.com/RustCrypto/MACs)
+    Copyright (c) 2017 Artyom Pavlov
 http 1.5.0 (https://github.com/hyperium/http)
     Copyright (c) 2017 http-rs authors
 httparse 1.10.1 (https://github.com/seanmonstar/httparse)
     Copyright (c) 2015-2025 Sean McArthur
+hybrid-array 0.4.15 (https://github.com/RustCrypto/hybrid-array)
+    Copyright (c) 2022-2026 The RustCrypto Project Developers
 if-addrs 0.15.0 (https://github.com/messense/if-addrs)
     Copyright 2018 MaidSafe.net limited.
     Copyright 2020 messense
@@ -150,6 +183,9 @@ image-webp 0.2.4 (https://github.com/image-rs/image-webp)
     Copyright (c) the image-webp authors
 indexmap 2.14.2 (https://github.com/indexmap-rs/indexmap)
     Copyright (c) 2016--2017
+inout 0.2.6 (https://github.com/RustCrypto/utils)
+    Copyright (c) 2022-2025 The RustCrypto Project Developers
+    Copyright (c) 2022 Artyom Pavlov
 itoa 1.0.19 (https://github.com/dtolnay/itoa)
     Copyright (c) David Tolnay
 keyring 3.6.3 (https://github.com/hwchen/keyring-rs.git)
@@ -187,8 +223,12 @@ naga-types 30.0.2 (https://github.com/gfx-rs/wgpu)
     Copyright (c) 2025 The gfx-rs developers
 native-tls 0.2.18 (https://github.com/rust-native-tls/rust-native-tls)
     Copyright (c) 2016 The rust-native-tls Developers
+num-bigint 0.5.1 (https://github.com/rust-num/num-bigint)
+    Copyright (c) 2014 The Rust Project Developers
 num-complex 0.4.6 (https://github.com/rust-num/num-complex)
     Copyright (c) 2014 The Rust Project Developers
+num-conv 0.2.2 (https://github.com/jhpratt/num-conv)
+    Copyright (c) Jacob Pratt
 num-integer 0.1.47 (https://github.com/rust-num/num-integer)
     Copyright (c) 2014 The Rust Project Developers
 num-traits 0.2.19 (https://github.com/rust-num/num-traits)
@@ -231,12 +271,18 @@ percent-encoding 2.3.2 (https://github.com/servo/rust-url/)
     Copyright (c) 2013-2025 The rust-url developers
 pin-project-lite 0.2.17 (https://github.com/taiki-e/pin-project-lite)
     Copyright (c) the pin-project-lite authors
+plist 1.10.4 (https://github.com/ebarnard/rust-plist/)
+    Copyright (c) 2015 Edward Barnard
 png 0.18.1 (https://github.com/image-rs/image-png)
     Copyright (c) 2015 nwin
 pollster 1.0.1 (https://github.com/zesterer/pollster)
     Copyright (c) 2020-2021 Joshua Barretto
+poly1305 0.9.1 (https://github.com/RustCrypto/universal-hashes)
+    Copyright (c) 2015-2026 The RustCrypto Project Developers
 portable-atomic 1.15.0 (https://github.com/taiki-e/portable-atomic)
     Copyright (c) the portable-atomic authors
+powerfmt 0.2.1 (https://github.com/jhpratt/powerfmt)
+    Copyright (c) 2023 Jacob Pratt et al.
 presser 0.3.1 (https://github.com/EmbarkStudios/presser)
     Copyright (c) 2019 Embark Studios
 primal-check 0.3.4 (https://github.com/huonw/primal)
@@ -245,6 +291,10 @@ profiling 1.0.18 (https://github.com/aclysma/profiling)
     Copyright (c) Philip Degarmo
 quick-error 2.0.1 (http://github.com/tailhook/quick-error)
     Copyright (c) 2015 The quick-error Developers
+quick-xml 0.42.0 (https://github.com/tafia/quick-xml)
+    Copyright (c) 2016 Johann Tuffe
+rand_core 0.10.1 (https://github.com/rust-random/rand_core)
+    Copyright (c) 2018-2026 The Rand Project Developers
 range-alloc 0.1.5 (https://github.com/gfx-rs/range-alloc)
     Copyright (c) 2023 The gfx-rs developers
 raw-window-metal 1.1.0 (https://github.com/rust-windowing/raw-window-metal)
@@ -287,6 +337,13 @@ serde_core 1.0.229 (https://github.com/serde-rs/serde)
     Copyright (c) Erick Tryzelaar, David Tolnay
 serde_json 1.0.154 (https://github.com/serde-rs/json)
     Copyright (c) the serde_json authors
+sha2 0.11.1 (https://github.com/RustCrypto/hashes)
+    Copyright (c) 2016-2026 The RustCrypto Project Developers
+    Copyright (c) 2016 Artyom Pavlov
+    Copyright (c) 2009-2013 Mozilla Foundation
+    Copyright (c) 2006-2009 Graydon Hoare
+signature 3.0.0 (https://github.com/RustCrypto/traits)
+    Copyright (c) 2018-2026 RustCrypto Developers
 simd-adler32 0.3.10 (https://github.com/mcountryman/simd-adler32)
     Copyright (c) [2021] [Marvin Countryman]
 simdutf8 0.1.5 (https://github.com/rusticstuff/simdutf8)
@@ -323,6 +380,10 @@ tempfile 3.27.0 (https://github.com/Stebalien/tempfile)
     Copyright (c) 2015 Steven Allen
 thiserror 2.0.21 (https://github.com/dtolnay/thiserror)
     Copyright (c) David Tolnay
+time 0.3.55 (https://github.com/time-rs/time)
+    Copyright (c) Jacob Pratt et al.
+time-core 0.1.9 (https://github.com/time-rs/time)
+    Copyright (c) Jacob Pratt et al.
 tracing 0.1.44 (https://github.com/tokio-rs/tracing)
     Copyright (c) 2019 Tokio Contributors
 tracing-core 0.1.36 (https://github.com/tokio-rs/tracing)
@@ -337,6 +398,8 @@ unicode-segmentation 1.13.3 (https://github.com/unicode-rs/unicode-segmentation)
     Copyright (c) 2015 The Rust Project Developers
 unicode-width 0.2.3 (https://github.com/unicode-rs/unicode-width)
     Copyright (c) 2015 The Rust Project Developers
+universal-hash 0.6.1 (https://github.com/RustCrypto/traits)
+    Copyright (c) 2019-2025 RustCrypto Developers
 ureq 3.5.2 (https://github.com/algesten/ureq)
     Copyright (c) 2019 Martin Algesten
 ureq-proto 0.7.1 (https://github.com/algesten/ureq-proto)
@@ -709,37 +772,50 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 BSD 3-Clause License
 ==============================================================================
 
+curve25519-dalek 5.0.0 (https://github.com/dalek-cryptography/curve25519-dalek/tree/main/curve25519-dalek)
+    Copyright (c) 2016-2021 isis agora lovecruft. All rights reserved.
+    Copyright (c) 2016-2021 Henry de Valence. All rights reserved.
+ed25519-dalek 3.0.0 (https://github.com/dalek-cryptography/curve25519-dalek/tree/main/ed25519-dalek)
+    Copyright (c) 2017-2019 isis agora lovecruft. All rights reserved.
 encoding_rs 0.8.44 (https://github.com/hsivonen/encoding_rs)
     Copyright © WHATWG (Apple, Google, Mozilla, Microsoft).
 moxcms 0.8.1 (https://github.com/awxkee/moxcms.git)
     Copyright (c) Radzivon Bartoshyk. All rights reserved.
 pxfm 0.1.30 (https://github.com/awxkee/pxfm)
     Copyright (c) Radzivon Bartoshyk. All rights reserved.
+subtle 2.6.1 (https://github.com/dalek-cryptography/subtle)
+    Copyright (c) 2016-2017 Isis Agora Lovecruft, Henry de Valence. All rights reserved.
+    Copyright (c) 2016-2024 Isis Agora Lovecruft. All rights reserved.
+x25519-dalek 3.0.0 (https://github.com/dalek-cryptography/curve25519-dalek/tree/main/x25519-dalek)
+    Copyright (c) 2017-2021 isis agora lovecruft. All rights reserved.
+    Copyright (c) 2019-2021 DebugSteven. All rights reserved.
 
 Redistribution and use in source and binary forms, with or without
-modification, are permitted provided that the following conditions are met:
+modification, are permitted provided that the following conditions are
+met:
 
-1. Redistributions of source code must retain the above copyright notice, this
-   list of conditions and the following disclaimer.
+1. Redistributions of source code must retain the above copyright
+notice, this list of conditions and the following disclaimer.
 
-2. Redistributions in binary form must reproduce the above copyright notice,
-   this list of conditions and the following disclaimer in the documentation
-   and/or other materials provided with the distribution.
+2. Redistributions in binary form must reproduce the above copyright
+notice, this list of conditions and the following disclaimer in the
+documentation and/or other materials provided with the distribution.
 
 3. Neither the name of the copyright holder nor the names of its
-   contributors may be used to endorse or promote products derived from
-   this software without specific prior written permission.
+contributors may be used to endorse or promote products derived from
+this software without specific prior written permission.
 
-THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
-AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
-IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
-DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
-FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
-DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
-SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
-CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
-OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
-OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS
+IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED
+TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A
+PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED
+TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ==============================================================================
 BSD 3-Clause License

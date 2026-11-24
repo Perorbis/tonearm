@@ -5,7 +5,7 @@
 //! second, ended, failed), so playback, scrobbles, history and the sleep timer don't need to
 //! know. For AirPlay the engine plays on, into the speaker.
 
-use rune::Tx;
+use rune::{TextEdit, Tx};
 
 use super::App;
 use crate::audio::{Event, Status};
@@ -31,6 +31,22 @@ pub struct CastPicker {
     /// AirPlay speakers that turned Tonearm away for pairing this run, though they didn't say
     /// so when found: shown as needing it from then on.
     pub refused: std::collections::HashSet<String>,
+    /// An AirPlay 2 speaker waiting for the code it shows (or its password).
+    pub pairing: Option<Pairing>,
+    /// What's typed for it (here, not in `Pairing`, so the field always has a place to edit).
+    pub pairing_code: TextEdit,
+}
+
+/// Pairing with an AirPlay 2 speaker that asked for a code.
+pub struct Pairing {
+    pub device: Device,
+    /// It asked for its password rather than showing a code.
+    pub password: bool,
+    /// The code is on its way to the speaker.
+    pub busy: bool,
+    pub error: Option<String>,
+    /// Play on once paired (it was playing when the speaker asked).
+    pub resume: bool,
 }
 
 /// The MIME type of a song file by its suffix, when the server didn't say.
@@ -77,6 +93,7 @@ impl App {
 
     pub fn close_cast_picker(&mut self) {
         self.cast_picker.open = false;
+        self.cast_picker.pairing = None;
         // Nothing listens on the network while the picker is closed.
         self.cast_picker.discovery = None;
     }
@@ -107,8 +124,8 @@ impl App {
     /// Plays on `d` from here on, where the song is now.
     pub fn cast_to(&mut self, d: Device) {
         self.close_cast_picker();
-        if d.needs_pairing {
-            self.toast(trf("{name} asks for AirPlay 2 pairing or a password, which Tonearm can't do yet", &[("name", &d.name)]));
+        if !d.playable() {
+            self.toast(trf("{name} asks for a password or pairing that Tonearm can't do", &[("name", &d.name)]));
             return;
         }
         if self.cast.as_ref().is_some_and(|c| c.device.id == d.id) {
@@ -131,6 +148,68 @@ impl App {
         self.toast(trf("Connecting to {name}…", &[("name", &name)]));
         if self.queue.current_item().is_some() {
             self.play_current(at, playing);
+        }
+    }
+
+    /// The AirPlay 2 speaker being cast to asked for a code (`password`: its password): asks
+    /// for it in the speaker picker.
+    pub fn ask_pairing_code(&mut self, d: Device, password: bool, resume: bool) {
+        // It isn't playing there yet after all.
+        let playing = trf("Playing on {name}", &[("name", &d.name)]);
+        self.toasts.retain(|t| t.text != playing);
+        self.cast_picker.open = true;
+        self.cast_picker.pairing_code = TextEdit::new("");
+        self.cast_picker.pairing = Some(Pairing { device: d, password, busy: false, error: None, resume });
+    }
+
+    /// Sends the code typed in the picker to the speaker; casts to it once paired.
+    pub fn submit_pairing_code(&mut self, tx: &mut Tx) {
+        let code = self.cast_picker.pairing_code.text.trim().to_string();
+        let Some(p) = &mut self.cast_picker.pairing else { return };
+        if code.is_empty() || p.busy {
+            return;
+        }
+        p.busy = true;
+        p.error = None;
+        let target = p.device.airplay_output();
+        let target = target.strip_prefix("airplay://").unwrap_or(&target).to_string();
+        let bus = self.bus.clone();
+        let id = p.device.id.clone();
+        let _ = std::thread::Builder::new().name("tonearm-airplay-pair".into()).spawn(move || {
+            let result = crate::audio::raop::pair(&target, &code);
+            bus.send(Box::new(move |s: &mut App| s.pairing_done(&id, result)));
+        });
+        tx.blur();
+    }
+
+    fn pairing_done(&mut self, id: &str, result: Result<(), String>) {
+        let Some(p) = self.cast_picker.pairing.as_mut().filter(|p| p.device.id == id) else { return };
+        p.busy = false;
+        match result {
+            Ok(()) => {
+                let Some(p) = self.cast_picker.pairing.take() else { return };
+                self.toast(trf("Paired with {name}", &[("name", &p.device.name)]));
+                self.cast_to(p.device);
+                if p.resume {
+                    self.resume();
+                }
+            }
+            Err(e) if e == crate::audio::raop::WRONG_PIN => {
+                self.cast_picker.pairing_code = TextEdit::new("");
+                let Some(p) = self.cast_picker.pairing.as_mut() else { return };
+                p.error = Some(if p.password { tr("That password didn't work.") } else { tr("That code didn't work. Try again, or ask for a new one.") }.to_string());
+            }
+            Err(e) => p.error = Some(e.trim_start_matches("AirPlay:").trim().to_string()),
+        }
+    }
+
+    /// Asks the speaker for a new code (casting again makes it show one).
+    pub fn new_pairing_code(&mut self) {
+        let Some(p) = self.cast_picker.pairing.take() else { return };
+        let resume = p.resume;
+        self.cast_to(p.device);
+        if resume {
+            self.resume();
         }
     }
 

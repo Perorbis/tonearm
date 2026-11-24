@@ -2,7 +2,7 @@
 //! network, found while it's open.
 
 use crate::i18n::{tr, trf};
-use rune::{Color, Cursor, El, col, el, icon, row, text};
+use rune::{Color, Cursor, El, col, el, icon, row, text, text_input};
 
 use super::icons;
 use super::theme::{PLAYER_H, Theme, ty};
@@ -57,8 +57,8 @@ fn device_row(key: String, ic: &'static rune::Icon, name: &str, sub: &str, curre
 
 fn sub_line(d: &Device, s: &App) -> String {
     let current = s.cast.as_ref().is_some_and(|c| c.device.id == d.id);
-    if d.needs_pairing {
-        return tr("Needs AirPlay 2 pairing (not supported yet)").to_string();
+    if !d.playable() {
+        return tr("Needs a password or pairing (not supported)").to_string();
     }
     if current && s.cast.as_ref().is_some_and(|c| !c.connected) {
         return tr("Connecting…").to_string();
@@ -66,9 +66,69 @@ fn sub_line(d: &Device, s: &App) -> String {
     d.model.clone()
 }
 
+/// Asking for the code an AirPlay 2 speaker shows (or its password).
+fn pairing(p: &crate::app::cast::Pairing, code: &rune::TextEdit, t: &Theme) -> El {
+    let name = p.device.name.as_str();
+    let prompt = if p.password { trf("Enter the AirPlay password of {name}.", &[("name", &name)]) } else { trf("Enter the code {name} shows.", &[("name", &name)]) };
+    let field = row()
+        .key("pair-code-box")
+        .w_full()
+        .h(38.0)
+        .px(12.0)
+        .center_y()
+        .radius(9.0)
+        .fill(t.field)
+        .border(1.0, t.line)
+        .focus_within_ring(2.0, 0.0, t.accent)
+        .child(
+            text_input(code, ty::BODY)
+                .key("pair-code")
+                .single_line()
+                .on_edit(|s: &mut App| &mut s.cast_picker.pairing_code)
+                .on_submit(|s: &mut App, tx: &mut rune::Tx| s.submit_pairing_code(tx))
+                .placeholder(if p.password { tr("Password") } else { tr("Code") }, t.text3)
+                .color(t.text)
+                .grow(1.0),
+        );
+    let mut actions = row().w_full().gap(14.0).center_y().child(super::widgets::link("pair-cancel", tr("Cancel"), t).on_press(|s: &mut App| s.close_cast_picker()));
+    if !p.password {
+        actions = actions.child(super::widgets::link("pair-new-code", tr("New code"), t).on_press(|s: &mut App| s.new_pairing_code()));
+    }
+    let pair = super::widgets::pill("pair-submit", if p.busy { tr("Pairing…") } else { tr("Pair") }, None, true, t);
+    actions = actions.child(el().grow(1.0)).child(if p.busy { pair } else { pair.on_press_tx(|s: &mut App, tx: &mut rune::Tx| s.submit_pairing_code(tx)) });
+    col()
+        .w_full()
+        .px(16.0)
+        .pt(6.0)
+        .pb(16.0)
+        .gap(12.0)
+        .child(row().gap(10.0).center_y().child(icon(&icons::AIRPLAY, 17.0).color(t.accent)).child(text(trf("Pair with {name}", &[("name", &name)])).font(ty::BODY_STRONG).color(t.text).truncate()))
+        .child(text(prompt).font(ty::SMALL.lh(16.0)).color(t.text2).wrap().w(288.0))
+        .child(field)
+        .child(match &p.error {
+            Some(e) => text(e.clone()).font(ty::SMALL.lh(16.0)).color(t.danger).wrap().w(288.0),
+            None => el(),
+        })
+        .child(actions)
+}
+
 pub fn panel(s: &App, t: &Theme) -> El {
     if !s.cast_picker.open {
         return el();
+    }
+    if let Some(p) = &s.cast_picker.pairing {
+        let card = col()
+            .key("cast-panel")
+            .w(320.0)
+            .radius(14.0)
+            .fill(t.raised)
+            .border(1.0, t.line)
+            .shadow(20.0, 60.0, t.shadow)
+            .clip_rounded(14.0)
+            .child(text(tr("Play on")).font(ty::HEADING).color(t.text).px(16.0).pt(14.0).pb(4.0))
+            .child(pairing(p, &s.cast_picker.pairing_code, t))
+            .on_press(|_: &mut App| {});
+        return el().key("cast-scrim").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).on_press(|s: &mut App| s.close_cast_picker()).child(el().pin(None, None, Some(16.0), Some(PLAYER_H + 8.0)).child(card));
     }
     let searching = s.clock < s.cast_picker.searching_until;
     let mut list = col().w_full().padding(6.0).gap(1.0);
@@ -85,7 +145,7 @@ pub fn panel(s: &App, t: &Theme) -> El {
         for d in devs {
             let current = s.cast.as_ref().is_some_and(|c| c.device.id == d.id);
             let dev = d.clone();
-            list = list.child(device_row(format!("cast-{}", d.id), kind_icon(kind), &d.name, &sub_line(d, s), current, !d.needs_pairing, t).on_press(move |s: &mut App| s.cast_to(dev.clone())));
+            list = list.child(device_row(format!("cast-{}", d.id), kind_icon(kind), &d.name, &sub_line(d, s), current, d.playable(), t).on_press(move |s: &mut App| s.cast_to(dev.clone())));
         }
     }
     let status = if searching {

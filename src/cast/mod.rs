@@ -48,14 +48,28 @@ pub struct Device {
     pub model: String,
     /// UPnP: the device description's URL.
     pub location: String,
-    /// AirPlay: the speaker asks for a PIN or AirPlay 2 pairing, which Tonearm can't do.
+    /// AirPlay: AirPlay 1 won't do (the speaker asks for a password, a PIN or pairing).
     pub needs_pairing: bool,
+    /// AirPlay: the speaker takes AirPlay 2 (with HomeKit pairing); its device id, which the
+    /// keys Tonearm keeps after pairing with a code go by.
+    pub airplay2: Option<String>,
 }
 
 impl Device {
-    /// The engine's output name for an AirPlay speaker.
+    /// The engine's output name for an AirPlay speaker: AirPlay 2 when it takes it, AirPlay 1
+    /// first when that works too (see `audio::raop`).
     pub fn airplay_output(&self) -> String {
-        format!("airplay://{}/{}", SocketAddr::new(self.host, self.port), self.name)
+        let how = match &self.airplay2 {
+            None => String::new(),
+            Some(id) if self.needs_pairing => format!(";ap2={id}"),
+            Some(id) => format!(";ap2={id};ap1"),
+        };
+        format!("airplay://{}{how}/{}", SocketAddr::new(self.host, self.port), self.name)
+    }
+
+    /// Whether Tonearm can play on it.
+    pub fn playable(&self) -> bool {
+        !self.needs_pairing || self.airplay2.is_some()
     }
 }
 
@@ -131,6 +145,7 @@ fn from_mdns(info: &mdns_sd::ResolvedService, kind: Kind) -> Option<Device> {
                 model: prop("md"),
                 location: String::new(),
                 needs_pairing: false,
+                airplay2: None,
             })
         }
         Kind::AirPlay => {
@@ -141,6 +156,10 @@ fn from_mdns(info: &mdns_sd::ResolvedService, kind: Kind) -> Option<Device> {
             // ("pw", "sf" bit 3, no "0" in "et") stops it.
             let sf = u64::from_str_radix(prop("sf").trim_start_matches("0x"), 16).unwrap_or(0);
             let needs_pairing = !et.iter().any(|e| e == "0") || prop("pw") == "true" || sf & 0x8 != 0;
+            let features = features(&prop("ft"));
+            // HomeKit pairing and encryption (Apple's test: any of these), and audio.
+            let pairs = features & (1 << 38 | 1 << 43 | 1 << 46 | 1 << 48) != 0 && features & (1 << 9) != 0;
+            let mac = instance.split_once('@').map(|(m, _)| m.to_string()).filter(|m| !m.is_empty() && m.chars().all(|c| c.is_ascii_hexdigit()));
             Some(Device {
                 id: format!("ap:{instance}"),
                 name,
@@ -150,10 +169,19 @@ fn from_mdns(info: &mdns_sd::ResolvedService, kind: Kind) -> Option<Device> {
                 model: prop("am"),
                 location: String::new(),
                 needs_pairing,
+                airplay2: if pairs { Some(mac.unwrap_or_else(|| instance.clone())) } else { None },
             })
         }
         Kind::Upnp => None,
     }
+}
+
+/// An AirPlay "ft"/"features" TXT value: "0x445F8A00,0x1C340" (low and high 32 bits).
+fn features(ft: &str) -> u64 {
+    let mut parts = ft.split(',').map(|p| u32::from_str_radix(p.trim().trim_start_matches("0x").trim_start_matches("0X"), 16).unwrap_or(0));
+    let low = parts.next().unwrap_or(0);
+    let high = parts.next().unwrap_or(0);
+    u64::from(high) << 32 | u64::from(low)
 }
 
 /// A song for a renderer that fetches it itself.
@@ -264,6 +292,28 @@ pub fn xml_escape(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_airplay_features() {
+        // A HomePod's (as OwnTone lists it): AirPlay 2, HomeKit pairing.
+        let f = features("0x4A7FCA00,0x3C356BD0");
+        assert!(f & (1 << 9) != 0 && f & (1 << 48) != 0);
+        assert_eq!(features("0x444F8A00"), 0x444F8A00);
+        assert_eq!(features(""), 0);
+    }
+
+    #[test]
+    fn airplay_targets_say_how() {
+        let mut d = Device { id: "ap:AABBCCDDEEFF@Den".into(), name: "Den".into(), kind: Kind::AirPlay, host: "10.0.0.5".parse().unwrap(), port: 7000, model: String::new(), location: String::new(), needs_pairing: false, airplay2: None };
+        assert_eq!(d.airplay_output(), "airplay://10.0.0.5:7000/Den");
+        d.airplay2 = Some("AABBCCDDEEFF".into());
+        assert_eq!(d.airplay_output(), "airplay://10.0.0.5:7000;ap2=AABBCCDDEEFF;ap1/Den");
+        d.needs_pairing = true;
+        assert_eq!(d.airplay_output(), "airplay://10.0.0.5:7000;ap2=AABBCCDDEEFF/Den");
+        assert!(d.playable());
+        d.airplay2 = None;
+        assert!(!d.playable());
+    }
 
     #[test]
     fn localhost_becomes_reachable() {

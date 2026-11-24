@@ -48,8 +48,11 @@ Electron.
   MP3 320), so the server must be reachable from them; Tonearm keeps the queue, radio, scrobbles
   and history going and follows along. AirPlay speakers get the sound from Tonearm (lossless
   16-bit/44.1 kHz ALAC, about two seconds behind, as AirPlay works), so gapless, crossfade and the
-  EQ apply. AirPlay speakers that ask for a password, a PIN or AirPlay 2 pairing aren't supported
-  yet; on a Mac they still work as the system output.
+  EQ apply. Speakers that need **AirPlay 2** (a Mac's AirPlay Receiver, speakers that ask for a
+  code) get AirPlay 2: Tonearm pairs with them as an iPhone does (HomeKit pairing, encrypted audio).
+  When a speaker shows a code (or asks for its AirPlay password), the speaker list asks for it
+  once; Tonearm keeps the pairing in `airplay.json` in its settings folder. Speakers that take
+  only AirPlay 1 with a password aren't supported.
 - **Sleep timer:** stop after 15 minutes to 1½ hours (fading out), or at the end of the song or
   the album.
 - **Several servers:** sign in to more than one Navidrome and switch between them in Settings or
