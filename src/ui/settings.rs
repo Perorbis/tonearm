@@ -368,6 +368,8 @@ pub fn view(s: &App, t: &Theme, w: f32) -> El {
         t,
     ));
 
+    c = c.child(sidebar_section(s, t));
+
     c = c.child(section(tr("LIBRARY"), t));
     c = c.child(setting(
         tr("Scan the library"),
@@ -399,6 +401,8 @@ pub fn view(s: &App, t: &Theme, w: f32) -> El {
         };
         c = c.child(setting(tr("Keep lyrics in memory"), detail, switch("lyrics-in-memory", in_memory, t).on_press(move |s: &mut App| s.set_lyrics_in_memory(!in_memory)), t));
     }
+
+    c = c.child(integrations_section(s, t));
 
     c = c.child(section(tr("DOWNLOADS"), t));
     let oq = s.settings.offline_quality;
@@ -521,4 +525,155 @@ pub fn view(s: &App, t: &Theme, w: f32) -> El {
     ));
 
     col().w_full().pb(48.0).px(PAGE_PAD).items_center().child(c)
+}
+
+/// Which pages the sidebar shows, and in what order.
+fn sidebar_section(s: &App, t: &Theme) -> El {
+    use crate::app::sidebar::{self, PLAYLISTS};
+    let changed = !s.settings.sidebar_hidden.is_empty() || !s.settings.sidebar_order.is_empty();
+    let reset = if changed { widgets::pill("sidebar-reset", tr("Reset"), None, false, t).on_press(|s: &mut App| s.reset_sidebar()) } else { el() };
+    let mut c = col()
+        .w_full()
+        .child(row().w_full().justify_between().center_y().child(section(tr("SIDEBAR"), t)).child(reset))
+        .child(text(tr("Choose what the sidebar shows, and in what order. Hidden pages stay a ⌘K or shortcut away; right-click the sidebar to hide something quickly.")).font(ty::SMALL.lh(17.0)).color(t.text3).wrap().mb(6.0));
+    let order = sidebar::ordered(&s.settings.sidebar_order);
+    let last = order.len() - 1;
+    let arrow = |key: String, ic: &'static rune::Icon, label: &str, enabled: bool| {
+        let b = widgets::icon_button(&key, ic, 13.0, if enabled { t.text2 } else { t.text3.alpha(0.4) }, t, label);
+        if enabled { b } else { b.opacity(0.5) }
+    };
+    for (i, key) in order.iter().copied().enumerate() {
+        let on = s.sidebar_shows(key);
+        let up = arrow(format!("sb-up-{key}"), &super::icons::CHEVRON_UP, tr("Move Up"), i > 0);
+        let down = arrow(format!("sb-down-{key}"), &super::icons::CHEVRON_DOWN, tr("Move Down"), i < last);
+        let up = if i > 0 { up.on_press(move |s: &mut App| s.move_sidebar_page(key, -1)) } else { up };
+        let down = if i < last { down.on_press(move |s: &mut App| s.move_sidebar_page(key, 1)) } else { down };
+        c = c.child(
+            row()
+                .key(format!("sb-row-{key}"))
+                .w_full()
+                .h(42.0)
+                .gap(12.0)
+                .center_y()
+                .border_sides([0.0, 0.0, 1.0, 0.0], t.line)
+                .child(rune::icon(super::page_icon(key), 16.0).color(if on { t.text2 } else { t.text3 }))
+                .child(text(sidebar::label(key).to_string()).font(ty::BODY_STRONG).color(if on { t.text } else { t.text3 }).grow(1.0).min_w(0.0))
+                .child(row().gap(2.0).child(up).child(down))
+                .child(switch(&format!("sb-show-{key}"), on, t).on_press(move |s: &mut App| s.set_sidebar_shown(key, !on))),
+        );
+    }
+    let on = s.sidebar_shows(PLAYLISTS);
+    c.child(
+        row()
+            .key("sb-row-playlists")
+            .w_full()
+            .h(42.0)
+            .gap(12.0)
+            .center_y()
+            .border_sides([0.0, 0.0, 1.0, 0.0], t.line)
+            .child(rune::icon(super::page_icon(PLAYLISTS), 16.0).color(if on { t.text2 } else { t.text3 }))
+            .child(
+                col()
+                    .grow(1.0)
+                    .min_w(0.0)
+                    .child(text(tr("Playlists")).font(ty::BODY_STRONG).color(if on { t.text } else { t.text3 }))
+                    .child(text(tr("With their folders: make one with + beside PLAYLISTS, and move playlists in from their menu.")).font(ty::SMALL).color(t.text3).wrap()),
+            )
+            .child(switch("sb-show-playlists", on, t).on_press(move |s: &mut App| s.set_sidebar_shown(PLAYLISTS, !on))),
+    )
+}
+
+/// A password or token field.
+fn secret_field(key: &'static str, edit: &rune::TextEdit, placeholder: &str, t: &Theme, access: fn(&mut App) -> &mut rune::TextEdit, submit: fn(&mut App)) -> El {
+    row().w(240.0).h(34.0).px(10.0).center_y().radius(8.0).fill(t.field).border(1.0, t.line).focus_within_ring(2.0, 0.0, t.accent).child(
+        rune::text_input(edit, ty::BODY)
+            .key(key)
+            .single_line()
+            .on_edit(access)
+            .on_submit(move |s: &mut App, _| submit(s))
+            .placeholder(placeholder, t.text3)
+            .color(t.text)
+            .grow(1.0),
+    )
+}
+
+/// Last.fm and ListenBrainz (through the server), and lyrics from LRCLIB.
+fn integrations_section(s: &App, t: &Theme) -> El {
+    use crate::app::Load;
+    let i = &s.integrations;
+    let mut c = col().w_full().child(section(tr("INTEGRATIONS"), t));
+    if !s.settings.scrobble {
+        c = c.child(text(tr("Scrobble plays is off (under Playback), so Last.fm and ListenBrainz get nothing from Tonearm.")).font(ty::SMALL).color(t.danger).wrap().mt(6.0));
+    }
+    match &i.native {
+        None => {
+            let detail = i.error.clone().unwrap_or_else(|| {
+                tr("Your server scrobbles every song Tonearm reports to Last.fm and ListenBrainz once they're connected. Enter your Navidrome password to see and change the connections: it's used once to sign in and never stored.").into()
+            });
+            let control = if i.signing_in {
+                widgets::pill("nd-sign-in", tr("Signing in…"), None, false, t).opacity(0.55)
+            } else {
+                row()
+                    .gap(8.0)
+                    .center_y()
+                    .child(secret_field("nd-password", &i.password, tr("Password"), t, |s| &mut s.integrations.password, |s| s.integrations_sign_in()))
+                    .child(widgets::pill("nd-sign-in", tr("Continue"), None, true, t).on_press(|s: &mut App| s.integrations_sign_in()))
+            };
+            c = c.child(setting(tr("Last.fm and ListenBrainz"), &detail, control, t));
+        }
+        Some(_) => {
+            if let Some(e) = &i.error {
+                c = c.child(text(e.clone()).key("integration-error").font(ty::SMALL).color(t.danger).wrap().mt(8.0));
+            }
+            let busy = i.busy || i.lastfm_waiting;
+            let (detail, control) = match &i.lastfm {
+                Load::Ready(l) if l.api_key.is_empty() => (tr("Your server isn't set up for Last.fm: its admin sets ND_LASTFM_APIKEY and ND_LASTFM_SECRET.").to_string(), el()),
+                Load::Ready(l) if l.linked => (
+                    tr("Connected: your server scrobbles every song you play to your Last.fm profile.").to_string(),
+                    widgets::pill("lastfm-disconnect", tr("Disconnect"), None, false, t).on_press(|s: &mut App| s.disconnect_lastfm()),
+                ),
+                Load::Ready(_) if i.lastfm_waiting => (tr("Allow access on Last.fm's page in your browser; this updates by itself.").to_string(), widgets::pill("lastfm-connect", tr("Waiting for Last.fm…"), None, false, t).opacity(0.55)),
+                Load::Ready(_) => (
+                    tr("Not connected. Connecting opens Last.fm in your browser to allow your server to scrobble.").to_string(),
+                    widgets::pill("lastfm-connect", tr("Connect"), None, true, t).on_press(|s: &mut App| if !s.integrations.lastfm_waiting { s.connect_lastfm() }),
+                ),
+                Load::Failed(e) => (e.clone(), widgets::pill("links-retry", tr("Try again"), None, false, t).on_press(|s: &mut App| s.refresh_links())),
+                _ => (tr("Asking your server…").to_string(), el()),
+            };
+            c = c.child(setting("Last.fm", &detail, if busy && !matches!(&i.lastfm, Load::Ready(l) if !l.linked) { control.opacity(0.55) } else { control }, t));
+
+            let (detail, control) = match (&i.listenbrainz, &i.lb_token) {
+                (Load::Ready(None), _) => (tr("Your server has ListenBrainz turned off (ND_LISTENBRAINZ_ENABLED).").to_string(), el()),
+                (Load::Ready(Some(true)), _) => (
+                    tr("Connected: your server sends every song you play to ListenBrainz.").to_string(),
+                    widgets::pill("lb-disconnect", tr("Disconnect"), None, false, t).on_press(|s: &mut App| s.disconnect_listenbrainz()),
+                ),
+                (Load::Ready(Some(false)), Some(edit)) => (
+                    tr("Paste your user token from listenbrainz.org/settings.").to_string(),
+                    row()
+                        .gap(8.0)
+                        .center_y()
+                        .child(widgets::pill("lb-get-token", tr("Get Token"), Some(&super::icons::EXTERNAL), false, t).on_press_tx(|_: &mut App, tx: &mut Tx| {
+                            let _ = tx.open_url("https://listenbrainz.org/settings/");
+                        }))
+                        .child(secret_field("lb-token", edit, tr("User token"), t, |s| s.integrations.lb_token.get_or_insert_with(|| rune::TextEdit::new("").secure()), |s| s.connect_listenbrainz()))
+                        .child(widgets::pill("lb-save", tr("Connect"), None, true, t).on_press(|s: &mut App| s.connect_listenbrainz())),
+                ),
+                (Load::Ready(Some(false)), None) => (
+                    tr("Not connected. ListenBrainz is open and free: connect with your user token.").to_string(),
+                    widgets::pill("lb-connect", tr("Connect"), None, true, t).on_press(|s: &mut App| s.start_listenbrainz_token()),
+                ),
+                (Load::Failed(e), _) => (e.clone(), el()),
+                _ => (tr("Asking your server…").to_string(), el()),
+            };
+            c = c.child(setting("ListenBrainz", &detail, if i.busy { control.opacity(0.55) } else { control }, t));
+        }
+    }
+    let lrclib = s.settings.lrclib;
+    c.child(setting(
+        tr("Lyrics from LRCLIB"),
+        tr("When your server has no lyrics for a song, look them up on lrclib.net, a free lyrics library (synced where it has them). Sends the song's title, artist, album and length."),
+        switch("lrclib", lrclib, t).on_press(move |s: &mut App| s.set_lrclib(!lrclib)),
+        t,
+    ))
 }

@@ -693,7 +693,7 @@ impl App {
         (line, next)
     }
 
-    fn lyrics_for_current(&mut self) {
+    pub(super) fn lyrics_for_current(&mut self) {
         if self.show_lyrics
             && let Some(id) = self.queue.current_item().map(|i| i.song.id.clone()) {
                 self.load_lyrics(&id);

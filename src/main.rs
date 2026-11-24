@@ -18,6 +18,8 @@ mod media;
 mod network;
 mod history;
 mod listens;
+mod lrclib;
+mod navidrome;
 mod lyric_index;
 mod i18n;
 mod offline;

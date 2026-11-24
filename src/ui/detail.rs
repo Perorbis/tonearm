@@ -202,7 +202,18 @@ pub fn artist(s: &App, id: &str, t: &Theme, w: f32) -> El {
             s.play_songs(songs, 0, name, false);
         }))
         .child(widgets::pill("artist-radio", tr("Radio"), Some(&icons::RADIO), false, t).on_press(move |s: &mut App| s.artist_radio(&rid, &rname)))
-        .child(heart_button("artist-heart", starred, t).on_press(move |s: &mut App| s.toggle_star(StarKind::Artist, &hid, starred)));
+        .child(heart_button("artist-heart", starred, t).on_press(move |s: &mut App| s.toggle_star(StarKind::Artist, &hid, starred)))
+        .child(round_more("artist-more", t).on_press_tx({
+            let (name, mbid) = (a.name.clone(), a.music_brainz_id.clone());
+            move |_: &mut App, tx: &mut Tx| {
+                let menu = PopupMenu::new().submenu(tr("Open On"), widgets::web_links(&name, None, &mbid));
+                tx.popup_menu(menu, "artist-more", |_: &mut App, picked, tx| {
+                    if let Some(url) = picked.and_then(|p| p.strip_prefix("open:")) {
+                        let _ = tx.open_url(url);
+                    }
+                });
+            }
+        }));
     let mut page = col().w_full().pb(48.0).child(hero(s, pic, tr("ARTIST"), &a.name, lines, buttons, &cover_id, t));
     if !page_data.top.is_empty() {
         let mut list = col().px(PAGE_PAD).pb(30.0).child(widgets::section_title(if page_data.top_is_popular { tr("Top songs") } else { tr("Songs") }, None, t));
@@ -365,6 +376,16 @@ pub fn playlist_menu(s: &mut App, id: &str, name: &str, anchor: impl Into<rune::
         .separator()
         .item(PopupItem::new("download", if s.offline.has_playlist(id) { tr("Remove Download") } else { tr("Download") }))
         .item(PopupItem::new("share", tr("Copy Share Link")));
+    let current = s.folder_of(id).map(|f| f.id.clone());
+    let mut folders = PopupMenu::new();
+    for f in s.folders() {
+        folders = folders.item(PopupItem::new(format!("folder:{}", f.id), f.name.clone()).checked(current.as_deref() == Some(f.id.as_str())));
+    }
+    if !s.folders().is_empty() {
+        folders = folders.separator();
+    }
+    folders = folders.item(PopupItem::new("folder-new", tr("New Folder…"))).item(PopupItem::new("folder-none", tr("Out of the Folder")).enabled(current.is_some()));
+    menu = menu.submenu(tr("Move to Folder"), folders);
     if editable {
         menu = menu.separator().item(PopupItem::new("rename", tr("Rename…"))).item(PopupItem::new("delete", trf("Delete “{name}”", &[("name", &name)])));
     }
@@ -390,6 +411,32 @@ pub fn playlist_menu(s: &mut App, id: &str, name: &str, anchor: impl Into<rune::
             }
         }
         Some("delete") => s.delete_playlist(&id),
+        Some("folder-new") => drop(s.new_folder(Some(&id))),
+        Some("folder-none") => s.move_to_folder(&id, None),
+        Some(other) => {
+            if let Some(folder) = other.strip_prefix("folder:") {
+                s.move_to_folder(&id, Some(folder));
+            }
+        }
+        _ => {}
+    });
+}
+
+/// A playlist folder's menu: a playlist in it, rename, delete.
+pub fn folder_menu(_: &mut App, id: &str, anchor: PointerPress, tx: &mut Tx) {
+    let menu = PopupMenu::new()
+        .item(PopupItem::new("new", tr("New Playlist in Folder")))
+        .item(PopupItem::new("rename", tr("Rename…")))
+        .separator()
+        .item(PopupItem::new("delete", tr("Delete Folder (Keeps Its Playlists)")));
+    let id = id.to_string();
+    tx.popup_menu(menu, anchor, move |s: &mut App, picked, _| match picked {
+        Some("new") => {
+            s.pending_folder = Some(id.clone());
+            s.new_playlist(vec![]);
+        }
+        Some("rename") => s.start_folder_rename(&id),
+        Some("delete") => s.delete_folder(&id),
         _ => {}
     });
 }
