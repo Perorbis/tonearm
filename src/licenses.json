@@ -29,6 +29,12 @@
     "url": "https://github.com/AccessKit/accesskit"
    },
    {
+    "name": "aead",
+    "version": "0.6.1",
+    "notice": "Copyright (c) 2019-2026 The RustCrypto Project Developers\nCopyright (c) 2019 MobileCoin, LLC",
+    "url": "https://github.com/RustCrypto/traits"
+   },
+   {
     "name": "allocator-api2",
     "version": "0.2.21",
     "notice": "Copyright (c) Zakarum",
@@ -101,6 +107,12 @@
     "url": "https://github.com/RustCrypto/utils"
    },
    {
+    "name": "block-buffer",
+    "version": "0.12.1",
+    "notice": "Copyright (c) 2018-2025 The RustCrypto Project Developers",
+    "url": "https://github.com/RustCrypto/utils"
+   },
+   {
     "name": "block2",
     "version": "0.5.1",
     "notice": "Copyright (c) Steven Sheldon, Mads Marquart",
@@ -125,6 +137,30 @@
     "url": "https://github.com/rust-lang/cfg-if"
    },
    {
+    "name": "chacha20",
+    "version": "0.10.2",
+    "notice": "Copyright (c) 2019-2026 The RustCrypto Project Developers",
+    "url": "https://github.com/RustCrypto/stream-ciphers"
+   },
+   {
+    "name": "chacha20poly1305",
+    "version": "0.11.0",
+    "notice": "Copyright (c) 2019-2026 The RustCrypto Project Developers",
+    "url": "https://github.com/RustCrypto/AEADs"
+   },
+   {
+    "name": "cipher",
+    "version": "0.5.2",
+    "notice": "Copyright (c) 2016-2025 RustCrypto Developers",
+    "url": "https://github.com/RustCrypto/traits"
+   },
+   {
+    "name": "cmov",
+    "version": "0.5.4",
+    "notice": "Copyright (c) 2022-2026 The RustCrypto Project Developers",
+    "url": "https://github.com/RustCrypto/utils"
+   },
+   {
     "name": "cocoa",
     "version": "0.24.1",
     "notice": "Copyright (c) 2012-2013 Mozilla Foundation",
@@ -141,6 +177,12 @@
     "version": "1.1.0",
     "notice": "Copyright (c) 2016 PistonDevelopers",
     "url": "https://github.com/image-rs/color_quant.git"
+   },
+   {
+    "name": "const-oid",
+    "version": "0.10.3",
+    "notice": "Copyright (c) 2020-2026 The RustCrypto Project Developers",
+    "url": "https://github.com/RustCrypto/formats"
    },
    {
     "name": "core-foundation",
@@ -209,6 +251,18 @@
     "url": "https://github.com/RustCrypto/traits"
    },
    {
+    "name": "crypto-common",
+    "version": "0.2.2",
+    "notice": "Copyright (c) 2021-2026 RustCrypto Developers",
+    "url": "https://github.com/RustCrypto/traits"
+   },
+   {
+    "name": "ctutils",
+    "version": "0.4.8",
+    "notice": "Copyright (c) 2025-2026 The RustCrypto Project Developers",
+    "url": "https://github.com/RustCrypto/utils"
+   },
+   {
     "name": "dasp_sample",
     "version": "0.11.0",
     "notice": "Copyright (c) mitchmindtree",
@@ -221,9 +275,21 @@
     "url": "https://github.com/RustCrypto/formats"
    },
    {
+    "name": "deranged",
+    "version": "0.5.9",
+    "notice": "Copyright (c) 2024 Jacob Pratt et al.",
+    "url": "https://github.com/jhpratt/deranged"
+   },
+   {
     "name": "digest",
     "version": "0.10.7",
     "notice": "Copyright (c) 2017 Artyom Pavlov",
+    "url": "https://github.com/RustCrypto/traits"
+   },
+   {
+    "name": "digest",
+    "version": "0.11.3",
+    "notice": "Copyright (c) 2017-2025 RustCrypto Developers\nCopyright (c) 2017 Artyom Pavlov",
     "url": "https://github.com/RustCrypto/traits"
    },
    {
@@ -231,6 +297,12 @@
     "version": "0.2.0",
     "notice": "Copyright (c) Steven Sheldon",
     "url": "http://github.com/SSheldon/rust-dispatch"
+   },
+   {
+    "name": "ed25519",
+    "version": "3.0.0",
+    "notice": "Copyright (c) 2018-2026 RustCrypto Developers",
+    "url": "https://github.com/RustCrypto/signatures"
    },
    {
     "name": "encoding_rs",
@@ -383,6 +455,18 @@
     "url": "https://github.com/rust-lang/hashbrown"
    },
    {
+    "name": "hkdf",
+    "version": "0.13.0",
+    "notice": "Copyright (c) 2015-2018 Vlad Filippov\nCopyright (c) 2018-2021 RustCrypto Developers",
+    "url": "https://github.com/RustCrypto/KDFs/"
+   },
+   {
+    "name": "hmac",
+    "version": "0.13.0",
+    "notice": "Copyright (c) 2017 Artyom Pavlov",
+    "url": "https://github.com/RustCrypto/MACs"
+   },
+   {
     "name": "http",
     "version": "1.5.0",
     "notice": "Copyright (c) 2017 http-rs authors",
@@ -393,6 +477,12 @@
     "version": "1.10.1",
     "notice": "Copyright (c) 2015-2025 Sean McArthur",
     "url": "https://github.com/seanmonstar/httparse"
+   },
+   {
+    "name": "hybrid-array",
+    "version": "0.4.15",
+    "notice": "Copyright (c) 2022-2026 The RustCrypto Project Developers",
+    "url": "https://github.com/RustCrypto/hybrid-array"
    },
    {
     "name": "if-addrs",
@@ -417,6 +507,12 @@
     "version": "2.14.2",
     "notice": "Copyright (c) 2016--2017",
     "url": "https://github.com/indexmap-rs/indexmap"
+   },
+   {
+    "name": "inout",
+    "version": "0.2.6",
+    "notice": "Copyright (c) 2022-2025 The RustCrypto Project Developers\nCopyright (c) 2022 Artyom Pavlov",
+    "url": "https://github.com/RustCrypto/utils"
    },
    {
     "name": "itoa",
@@ -521,10 +617,22 @@
     "url": "https://github.com/rust-native-tls/rust-native-tls"
    },
    {
+    "name": "num-bigint",
+    "version": "0.5.1",
+    "notice": "Copyright (c) 2014 The Rust Project Developers",
+    "url": "https://github.com/rust-num/num-bigint"
+   },
+   {
     "name": "num-complex",
     "version": "0.4.6",
     "notice": "Copyright (c) 2014 The Rust Project Developers",
     "url": "https://github.com/rust-num/num-complex"
+   },
+   {
+    "name": "num-conv",
+    "version": "0.2.2",
+    "notice": "Copyright (c) Jacob Pratt",
+    "url": "https://github.com/jhpratt/num-conv"
    },
    {
     "name": "num-integer",
@@ -653,6 +761,12 @@
     "url": "https://github.com/taiki-e/pin-project-lite"
    },
    {
+    "name": "plist",
+    "version": "1.10.4",
+    "notice": "Copyright (c) 2015 Edward Barnard",
+    "url": "https://github.com/ebarnard/rust-plist/"
+   },
+   {
     "name": "png",
     "version": "0.18.1",
     "notice": "Copyright (c) 2015 nwin",
@@ -665,10 +779,22 @@
     "url": "https://github.com/zesterer/pollster"
    },
    {
+    "name": "poly1305",
+    "version": "0.9.1",
+    "notice": "Copyright (c) 2015-2026 The RustCrypto Project Developers",
+    "url": "https://github.com/RustCrypto/universal-hashes"
+   },
+   {
     "name": "portable-atomic",
     "version": "1.15.0",
     "notice": "Copyright (c) the portable-atomic authors",
     "url": "https://github.com/taiki-e/portable-atomic"
+   },
+   {
+    "name": "powerfmt",
+    "version": "0.2.1",
+    "notice": "Copyright (c) 2023 Jacob Pratt et al.",
+    "url": "https://github.com/jhpratt/powerfmt"
    },
    {
     "name": "presser",
@@ -693,6 +819,18 @@
     "version": "2.0.1",
     "notice": "Copyright (c) 2015 The quick-error Developers",
     "url": "http://github.com/tailhook/quick-error"
+   },
+   {
+    "name": "quick-xml",
+    "version": "0.42.0",
+    "notice": "Copyright (c) 2016 Johann Tuffe",
+    "url": "https://github.com/tafia/quick-xml"
+   },
+   {
+    "name": "rand_core",
+    "version": "0.10.1",
+    "notice": "Copyright (c) 2018-2026 The Rand Project Developers",
+    "url": "https://github.com/rust-random/rand_core"
    },
    {
     "name": "range-alloc",
@@ -821,6 +959,18 @@
     "url": "https://github.com/serde-rs/json"
    },
    {
+    "name": "sha2",
+    "version": "0.11.1",
+    "notice": "Copyright (c) 2016-2026 The RustCrypto Project Developers\nCopyright (c) 2016 Artyom Pavlov\nCopyright (c) 2009-2013 Mozilla Foundation\nCopyright (c) 2006-2009 Graydon Hoare",
+    "url": "https://github.com/RustCrypto/hashes"
+   },
+   {
+    "name": "signature",
+    "version": "3.0.0",
+    "notice": "Copyright (c) 2018-2026 RustCrypto Developers",
+    "url": "https://github.com/RustCrypto/traits"
+   },
+   {
     "name": "simd-adler32",
     "version": "0.3.10",
     "notice": "Copyright (c) [2021] [Marvin Countryman]",
@@ -929,6 +1079,18 @@
     "url": "https://github.com/dtolnay/thiserror"
    },
    {
+    "name": "time",
+    "version": "0.3.55",
+    "notice": "Copyright (c) Jacob Pratt et al.",
+    "url": "https://github.com/time-rs/time"
+   },
+   {
+    "name": "time-core",
+    "version": "0.1.9",
+    "notice": "Copyright (c) Jacob Pratt et al.",
+    "url": "https://github.com/time-rs/time"
+   },
+   {
     "name": "tracing",
     "version": "0.1.44",
     "notice": "Copyright (c) 2019 Tokio Contributors",
@@ -969,6 +1131,12 @@
     "version": "0.2.3",
     "notice": "Copyright (c) 2015 The Rust Project Developers",
     "url": "https://github.com/unicode-rs/unicode-width"
+   },
+   {
+    "name": "universal-hash",
+    "version": "0.6.1",
+    "notice": "Copyright (c) 2019-2025 RustCrypto Developers",
+    "url": "https://github.com/RustCrypto/traits"
    },
    {
     "name": "ureq",
@@ -1300,8 +1468,20 @@
  {
   "license": "BSD-3-Clause",
   "title": "BSD 3-Clause License",
-  "body": "Redistribution and use in source and binary forms, with or without\nmodification, are permitted provided that the following conditions are met:\n\n1. Redistributions of source code must retain the above copyright notice, this\n   list of conditions and the following disclaimer.\n\n2. Redistributions in binary form must reproduce the above copyright notice,\n   this list of conditions and the following disclaimer in the documentation\n   and/or other materials provided with the distribution.\n\n3. Neither the name of the copyright holder nor the names of its\n   contributors may be used to endorse or promote products derived from\n   this software without specific prior written permission.\n\nTHIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS \"AS IS\"\nAND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE\nIMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE\nDISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE\nFOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL\nDAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR\nSERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER\nCAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,\nOR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE\nOF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.",
+  "body": "Redistribution and use in source and binary forms, with or without\nmodification, are permitted provided that the following conditions are\nmet:\n\n1. Redistributions of source code must retain the above copyright\nnotice, this list of conditions and the following disclaimer.\n\n2. Redistributions in binary form must reproduce the above copyright\nnotice, this list of conditions and the following disclaimer in the\ndocumentation and/or other materials provided with the distribution.\n\n3. Neither the name of the copyright holder nor the names of its\ncontributors may be used to endorse or promote products derived from\nthis software without specific prior written permission.\n\nTHIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS \"AS\nIS\" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED\nTO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A\nPARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT\nHOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,\nSPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED\nTO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR\nPROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF\nLIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING\nNEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS\nSOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.",
   "crates": [
+   {
+    "name": "curve25519-dalek",
+    "version": "5.0.0",
+    "notice": "Copyright (c) 2016-2021 isis agora lovecruft. All rights reserved.\nCopyright (c) 2016-2021 Henry de Valence. All rights reserved.",
+    "url": "https://github.com/dalek-cryptography/curve25519-dalek/tree/main/curve25519-dalek"
+   },
+   {
+    "name": "ed25519-dalek",
+    "version": "3.0.0",
+    "notice": "Copyright (c) 2017-2019 isis agora lovecruft. All rights reserved.",
+    "url": "https://github.com/dalek-cryptography/curve25519-dalek/tree/main/ed25519-dalek"
+   },
    {
     "name": "encoding_rs",
     "version": "0.8.44",
@@ -1319,6 +1499,18 @@
     "version": "0.1.30",
     "notice": "Copyright (c) Radzivon Bartoshyk. All rights reserved.",
     "url": "https://github.com/awxkee/pxfm"
+   },
+   {
+    "name": "subtle",
+    "version": "2.6.1",
+    "notice": "Copyright (c) 2016-2017 Isis Agora Lovecruft, Henry de Valence. All rights reserved.\nCopyright (c) 2016-2024 Isis Agora Lovecruft. All rights reserved.",
+    "url": "https://github.com/dalek-cryptography/subtle"
+   },
+   {
+    "name": "x25519-dalek",
+    "version": "3.0.0",
+    "notice": "Copyright (c) 2017-2021 isis agora lovecruft. All rights reserved.\nCopyright (c) 2019-2021 DebugSteven. All rights reserved.",
+    "url": "https://github.com/dalek-cryptography/curve25519-dalek/tree/main/x25519-dalek"
    }
   ]
  },

@@ -14,6 +14,7 @@
 pub mod convert;
 pub mod decode;
 pub mod eq;
+pub mod hap;
 pub mod output;
 pub mod raop;
 pub mod source;

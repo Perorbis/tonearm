@@ -625,6 +625,20 @@ impl App {
                 // this computer, where the song was, rather than failing song after song.
                 if message.starts_with("AirPlay:") && self.cast.as_ref().is_some_and(|c| c.remote.is_none()) {
                     let name = self.cast_name().unwrap_or_default().to_string();
+                    // An AirPlay 2 speaker wants a code (it shows one now) or its password:
+                    // ask for it, and cast again once paired.
+                    let code = message == crate::audio::raop::NEEDS_PIN;
+                    if (code || message == crate::audio::raop::NEEDS_PASSWORD)
+                        && let Some(device) = self.cast.as_ref().map(|c| c.device.clone())
+                    {
+                        let resume = self.player.status.playing;
+                        self.player.loading = false;
+                        let at = self.player.position;
+                        self.stop_cast(false);
+                        self.play_current(at, false);
+                        self.ask_pairing_code(device, !code, resume);
+                        return;
+                    }
                     if message == crate::audio::raop::NEEDS_PAIRING
                         && let Some(id) = self.cast.as_ref().map(|c| c.device.id.clone())
                     {

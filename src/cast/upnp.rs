@@ -154,6 +154,7 @@ fn describe(agent: &ureq::Agent, location: &str) -> Option<Device> {
         model: unescape(tag(&xml, "modelName").unwrap_or("")),
         location: location.to_string(),
         needs_pairing: false,
+        airplay2: None,
     })
 }
 
@@ -433,7 +434,7 @@ mod tests {
                 let _ = write!(out, "HTTP/1.1 200 OK\r\nContent-Type: text/xml\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}", reply.len());
             }
         });
-        let dev = Device { id: "upnp:t".into(), name: "Test".into(), kind: Kind::Upnp, host: "127.0.0.1".parse().unwrap(), port, model: String::new(), location: format!("http://127.0.0.1:{port}/description.xml"), needs_pairing: false };
+        let dev = Device { id: "upnp:t".into(), name: "Test".into(), kind: Kind::Upnp, host: "127.0.0.1".parse().unwrap(), port, model: String::new(), location: format!("http://127.0.0.1:{port}/description.xml"), needs_pairing: false, airplay2: None };
         let (tx, rx) = std::sync::mpsc::channel();
         let remote = super::super::Remote::connect(dev, move |u| drop(tx.send(u)));
         assert_eq!(rx.recv_timeout(Duration::from_secs(5)).unwrap(), Update::Connected);
