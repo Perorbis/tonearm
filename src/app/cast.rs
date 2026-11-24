@@ -28,6 +28,9 @@ pub struct CastPicker {
     pub discovery: Option<Discovery>,
     /// Still listening for answers until then (app clock).
     pub searching_until: f64,
+    /// AirPlay speakers that turned Tonearm away for pairing this run, though they didn't say
+    /// so when found: shown as needing it from then on.
+    pub refused: std::collections::HashSet<String>,
 }
 
 /// The MIME type of a song file by its suffix, when the server didn't say.
@@ -88,7 +91,8 @@ impl App {
         }
     }
 
-    fn speaker_found(&mut self, d: Device) {
+    fn speaker_found(&mut self, mut d: Device) {
+        d.needs_pairing |= self.cast_picker.refused.contains(&d.id);
         let list = &mut self.cast_picker.devices;
         match list.iter_mut().find(|x| x.id == d.id) {
             Some(x) => *x = d,

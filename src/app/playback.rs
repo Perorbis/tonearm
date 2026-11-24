@@ -625,6 +625,14 @@ impl App {
                 // this computer, where the song was, rather than failing song after song.
                 if message.starts_with("AirPlay:") && self.cast.as_ref().is_some_and(|c| c.remote.is_none()) {
                     let name = self.cast_name().unwrap_or_default().to_string();
+                    if message == crate::audio::raop::NEEDS_PAIRING
+                        && let Some(id) = self.cast.as_ref().map(|c| c.device.id.clone())
+                    {
+                        for d in self.cast_picker.devices.iter_mut().filter(|d| d.id == id) {
+                            d.needs_pairing = true;
+                        }
+                        self.cast_picker.refused.insert(id);
+                    }
                     let reason = message.trim_start_matches("AirPlay:").trim().to_string();
                     self.toast(trf("Couldn't play on {name}: {reason}", &[("name", &name), ("reason", &reason)]));
                     self.player.loading = false;

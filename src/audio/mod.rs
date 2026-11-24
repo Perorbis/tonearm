@@ -124,7 +124,9 @@ impl Engine {
         let status = Arc::new(Mutex::new(Status::default()));
         let current_dl = Arc::new(Mutex::new(None));
         let worker = Worker::new(rx, status.clone(), current_dl.clone(), cache_dir, Box::new(on_event));
-        let spawned = std::thread::Builder::new().name("tonearm-audio".into()).spawn(move || worker.run());
+        // A roomy stack: setting up a decoder (Opus above all) builds large values on it, which
+        // overflowed the default 2 MB in debug builds.
+        let spawned = std::thread::Builder::new().name("tonearm-audio".into()).stack_size(16 << 20).spawn(move || worker.run());
         if let Err(e) = spawned {
             eprintln!("tonearm: can't start the audio thread: {e}");
         }
