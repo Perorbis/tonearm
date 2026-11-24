@@ -577,7 +577,7 @@ fn sidebar_section(s: &App, t: &Theme) -> El {
                     .grow(1.0)
                     .min_w(0.0)
                     .child(text(tr("Playlists")).font(ty::BODY_STRONG).color(if on { t.text } else { t.text3 }))
-                    .child(text(tr("With their folders: make one with + beside PLAYLISTS, and move playlists in from their menu.")).font(ty::SMALL).color(t.text3).wrap()),
+                    .child(text(tr("With their folders: make one with + beside PLAYLISTS, then drag playlists and folders into it.")).font(ty::SMALL).color(t.text3).wrap()),
             )
             .child(switch("sb-show-playlists", on, t).on_press(move |s: &mut App| s.set_sidebar_shown(PLAYLISTS, !on))),
     )

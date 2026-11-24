@@ -70,10 +70,29 @@ pub struct Output {
     /// The device name this output was opened for when it isn't a sound card's
     /// ("airplay://…").
     target: Option<String>,
+    /// Windows: the system default this output was opened on while following the default, so a
+    /// change of default (headphones to speakers) can move it there.
+    default_id: Option<cpal::DeviceId>,
 }
 
 pub fn device_name(d: &cpal::Device) -> String {
     d.description().map(|d| d.name().to_string()).unwrap_or_else(|_| "Unknown device".into())
+}
+
+/// The system default output's id (Windows only: elsewhere `None`).
+fn current_default_id(host: &cpal::Host) -> Option<cpal::DeviceId> {
+    if cfg!(target_os = "windows") { host.default_output_device()?.id().ok() } else { None }
+}
+
+/// The system default output. On Windows this is the concrete device behind the default, not
+/// cpal's virtual default: opening that goes through `ActivateAudioInterfaceAsync`, which fails
+/// with "Cannot change thread mode after it is set" (RPC_E_CHANGED_MODE) for the rest of the run
+/// once cpal's default-device listener has put Windows' thread-pool threads into a
+/// single-threaded apartment, typically after switching outputs (RustAudio/cpal#1402). A stream
+/// on a concrete device has no such listener; Tonearm follows a new default itself
+/// ([`Output::default_moved`]).
+fn default_output(host: &cpal::Host) -> Option<cpal::Device> {
+    current_default_id(host).and_then(|id| host.device_by_id(&id)).or_else(|| host.default_output_device())
 }
 
 /// Output devices by name, the default first.
@@ -113,10 +132,9 @@ impl Output {
         }
         let _ = exclusive;
         let host = cpal::default_host();
-        let dev = device
-            .and_then(|want| host.output_devices().ok()?.find(|d| device_name(d) == want))
-            .or_else(|| host.default_output_device())
-            .ok_or("No sound output device")?;
+        let chosen = device.and_then(|want| host.output_devices().ok()?.find(|d| device_name(d) == want));
+        let default_id = if chosen.is_none() { current_default_id(&host) } else { None };
+        let dev = chosen.or_else(|| default_output(&host)).ok_or("No sound output device")?;
         let default = dev.default_output_config().map_err(|e| e.to_string())?;
         let configs: Vec<_> = dev.supported_output_configs().map(|c| c.collect()).unwrap_or_default();
         let want_ch = channels.max(2) as u16;
@@ -144,7 +162,7 @@ impl Output {
         }?);
         let name = device_name(&dev);
         let default_device = device.is_none_or(|want| want != name);
-        Ok(Output { stream, rate: out_rate, channels: out_ch as usize, device: name, producer, written: 0, shared, playing: false, default_device, speed: 1.0, target: None })
+        Ok(Output { stream, rate: out_rate, channels: out_ch as usize, device: name, producer, written: 0, shared, playing: false, default_device, speed: 1.0, target: None, default_id })
     }
 
     #[cfg(target_os = "windows")]
@@ -158,7 +176,8 @@ impl Output {
         let ex = super::wasapi::open(device, rate, ch, shared.clone(), move |r, c| Feeder::new(consumer, fs, r, c))?;
         let (out_rate, out_ch, name) = (ex.rate, ex.channels, ex.name.clone());
         let default_device = device.is_none_or(|want| want != name);
-        Ok(Output { stream: Stream::Exclusive(ex), rate: out_rate, channels: out_ch, device: format!("{name} (exclusive)"), producer, written: 0, shared, playing: false, default_device, speed: 1.0, target: None })
+        let default_id = if default_device { current_default_id(&cpal::default_host()) } else { None };
+        Ok(Output { stream: Stream::Exclusive(ex), rate: out_rate, channels: out_ch, device: format!("{name} (exclusive)"), producer, written: 0, shared, playing: false, default_device, speed: 1.0, target: None, default_id })
     }
 
     fn open_airplay(target: &str, gain: f32) -> Result<Output, String> {
@@ -169,7 +188,7 @@ impl Output {
         let fs = shared.clone();
         let ap = super::raop::open(target, shared.clone(), move |r, c| Feeder::new(consumer, fs, r, c).for_network())?;
         let device = format!("AirPlay · {}", ap.name);
-        Ok(Output { stream: Stream::AirPlay(ap), rate, channels: 2, device, producer, written: 0, shared, playing: false, default_device: false, speed: 1.0, target: Some(format!("airplay://{target}")) })
+        Ok(Output { stream: Stream::AirPlay(ap), rate, channels: 2, device, producer, written: 0, shared, playing: false, default_device: false, speed: 1.0, target: Some(format!("airplay://{target}")), default_id: None })
     }
 
     fn open_virtual(rate: u32, channels: usize, gain: f32, speed: f64) -> Output {
@@ -204,6 +223,7 @@ impl Output {
             default_device: true,
             speed,
             target: None,
+            default_id: None,
         }
     }
 
@@ -287,6 +307,12 @@ impl Output {
             (None, None) => self.default_device,
             (Some(d), None) => d == self.device.trim_end_matches(" (exclusive)"),
         }
+    }
+
+    /// Windows: this output follows the system default, and the default is now another device.
+    pub fn default_moved(&self) -> bool {
+        let Some(opened) = &self.default_id else { return false };
+        current_default_id(&cpal::default_host()).is_some_and(|now| &now != opened)
     }
 
     pub fn failed(&self) -> bool {

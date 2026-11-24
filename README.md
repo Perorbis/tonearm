@@ -70,9 +70,10 @@ Electron.
   device (and Tonearm resumes yours at launch).
 - **Radio from any song or artist:** the server's similar songs, topped up from the artist and
   the genre, and extended automatically as it plays.
-- **Playlist folders:** sort playlists into folders in the sidebar (+ beside PLAYLISTS, or a
-  playlist's menu → Move to Folder); open and close them, rename them, make a playlist right in
-  one. Folders are kept on this computer, per server account, since Navidrome has none.
+- **Playlist folders:** sort playlists into folders in the sidebar, and folders into folders:
+  drag a playlist or folder onto a folder (or onto PLAYLISTS to take it out), or use its menu →
+  Move to Folder. Open and close them, rename them, make a playlist or folder right in one.
+  Folders are kept on this computer, per server account, since Navidrome has none.
 - **Your sidebar:** hide pages or the playlists (right-click → Hide from Sidebar) and reorder them
   in Settings → Sidebar; hidden pages stay a ⌘/Ctrl+K or shortcut away.
 - **Last.fm and ListenBrainz:** Settings → Integrations connects your Navidrome account to them,

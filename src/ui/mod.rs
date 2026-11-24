@@ -18,6 +18,7 @@ pub mod widgets;
 use rune::{Color, Cursor, Cx, El, Key, KeyEvent, PointerPress, ScrollSpec, Transition, Tx, col, el, icon, row, text, text_input};
 
 use crate::app::{App, Load, Route, Screen};
+use crate::app::drag::{SidebarItem, Target};
 use crate::config::ThemePref;
 use crate::i18n::{tr, trf};
 use theme::{COMPACT_W, MIN_PAGE_W, PAGE_PAD, PLAYER_H, QUEUE_W, RAIL_W, SIDEBAR_W, TOPBAR_H, Theme, ty};
@@ -185,13 +186,19 @@ fn playlists_button(s: &App, t: &Theme) -> El {
         .on_press_tx(|s: &mut App, tx: &mut Tx| {
             let mut menu = rune::PopupMenu::new();
             if let Load::Ready(pls) = &s.playlists {
-                let (groups, loose) = crate::app::sidebar::arrange(s.folders(), pls);
-                for (f, inside) in groups {
+                let (tree, loose) = crate::app::sidebar::arrange(s.folders(), pls);
+                fn folder_menu(n: &crate::app::sidebar::Node) -> rune::PopupMenu {
                     let mut sub = rune::PopupMenu::new();
-                    for p in &inside {
+                    for f in &n.folders {
+                        sub = sub.submenu_enabled(f.folder.name.clone(), folder_menu(f), f.count() > 0);
+                    }
+                    for p in &n.playlists {
                         sub = sub.item(rune::PopupItem::new(format!("pl:{}", p.id), p.name.clone()));
                     }
-                    menu = menu.submenu_enabled(f.name.clone(), sub, !inside.is_empty());
+                    sub
+                }
+                for n in &tree {
+                    menu = menu.submenu_enabled(n.folder.name.clone(), folder_menu(n), n.count() > 0);
                 }
                 for p in loose {
                     menu = menu.item(rune::PopupItem::new(format!("pl:{}", p.id), p.name.clone()));
@@ -248,6 +255,7 @@ fn playlist_row(s: &App, p: &crate::subsonic::Playlist, indent: f32, t: &Theme) 
     let dropping = s.drag.as_ref().and_then(|d| d.target.as_ref()) == Some(&crate::app::drag::Target::Playlist(p.id.clone()));
     let id = p.id.clone();
     let (mid, mname) = (p.id.clone(), p.name.clone());
+    let (did, dname) = (p.id.clone(), p.name.clone());
     row()
         .key(format!("pl-{}", p.id))
         .h(32.0)
@@ -260,17 +268,20 @@ fn playlist_row(s: &App, p: &crate::subsonic::Playlist, indent: f32, t: &Theme) 
         .hover(t.hover)
         .cursor(Cursor::Pointer)
         .on_press(move |s: &mut App| s.navigate(Route::Playlist(id.clone())))
+        .on_drag(move |s: &mut App, d: &mut rune::Drag, tx: &mut Tx| s.on_drag_sidebar(d, tx, SidebarItem::Playlist(did.clone()), dname.clone()))
         .on_secondary_press(move |s: &mut App, pp: PointerPress, tx: &mut Tx| detail::sidebar_playlist_menu(s, &mid, &mname, pp, tx))
         .child(icon(if p.is_smart(&s.settings.user) { &icons::SMART } else { &icons::PLAYLIST }, 15.0).color(if active { t.accent } else { t.text3 }))
         .child(text(p.name.clone()).font(ty::NAV).color(if active { t.text } else { t.text2 }).truncate().grow(1.0).min_w(0.0))
 }
 
-fn folder_row(s: &App, f: &crate::config::PlaylistFolder, count: usize, t: &Theme) -> El {
+fn folder_row(s: &App, f: &crate::config::PlaylistFolder, count: usize, depth: usize, t: &Theme) -> El {
     let (id, mid) = (f.id.clone(), f.id.clone());
+    let (did, dname) = (f.id.clone(), f.name.clone());
+    let dropping = s.drag.as_ref().and_then(|d| d.target.as_ref()) == Some(&Target::Folder(f.id.clone()));
     let editing = s.folder_edit.as_ref().filter(|(fid, _)| *fid == f.id);
     let name: El = match editing {
         Some((_, edit)) => text_input(edit, ty::NAV)
-            .key("folder-name")
+            .key("rename-folder")
             .single_line()
             .on_edit(|s: &mut App| match s.folder_edit.as_mut() {
                 Some((_, e)) => e,
@@ -289,15 +300,18 @@ fn folder_row(s: &App, f: &crate::config::PlaylistFolder, count: usize, t: &Them
     let mut r = row()
         .key(format!("folder-{}", f.id))
         .h(32.0)
-        .px(10.0)
+        .pl(10.0 + FOLDER_INDENT * depth as f32)
+        .pr(10.0)
         .gap(8.0)
         .center_y()
         .radius(8.0)
+        .fill(if dropping { t.accent_soft } else { Color::TRANSPARENT })
         .hover(t.hover)
         .cursor(Cursor::Pointer)
         .role("button")
         .label(f.name.clone())
         .on_press(move |s: &mut App| s.toggle_folder(&id))
+        .on_drag(move |s: &mut App, d: &mut rune::Drag, tx: &mut Tx| s.on_drag_sidebar(d, tx, SidebarItem::Folder(did.clone()), dname.clone()))
         .on_secondary_press(move |s: &mut App, pp: PointerPress, tx: &mut Tx| detail::folder_menu(s, &mid, pp, tx))
         .child(icon(if f.collapsed { &icons::CHEVRON_RIGHT } else { &icons::CHEVRON_DOWN }, 11.0).color(t.text3))
         .child(icon(&icons::FOLDER, 15.0).color(t.text3))
@@ -306,6 +320,28 @@ fn folder_row(s: &App, f: &crate::config::PlaylistFolder, count: usize, t: &Them
         r = r.child(text(count.to_string()).font(ty::NUM).color(t.text3));
     }
     r
+}
+
+/// How far each level of folders steps in.
+const FOLDER_INDENT: f32 = 22.0;
+
+/// A folder's row, then (when open) its folders and playlists, a step further in.
+fn folder_rows(s: &App, n: &crate::app::sidebar::Node, depth: usize, t: &Theme, mut lists: El) -> El {
+    lists = lists.child(folder_row(s, n.folder, n.count(), depth, t));
+    if n.folder.collapsed {
+        return lists;
+    }
+    if n.folders.is_empty() && n.playlists.is_empty() {
+        let pad = 48.0 + FOLDER_INDENT * depth as f32;
+        lists = lists.child(text(tr("Empty: drag playlists or folders here")).font(ty::SMALL).color(t.text3).pl(pad).pr(10.0).py(6.0).wrap());
+    }
+    for f in &n.folders {
+        lists = folder_rows(s, f, depth + 1, t, lists);
+    }
+    for p in &n.playlists {
+        lists = lists.child(playlist_row(s, p, FOLDER_INDENT * (depth + 1) as f32, t));
+    }
+    lists
 }
 
 fn sidebar(s: &App, cx: &mut Cx<App>, t: &Theme, compact: bool, width: f32) -> El {
@@ -334,14 +370,17 @@ fn sidebar(s: &App, cx: &mut Cx<App>, t: &Theme, compact: bool, width: f32) -> E
             .child(foot.justify_center().child(settings));
     }
 
-    let mut lists = col().gap(1.0);
+    let mut lists = col().key("sidebar-playlists").gap(1.0);
     if show_playlists {
+        let to_top = s.drag.as_ref().and_then(|d| d.target.as_ref()) == Some(&Target::TopLevel);
         nav = nav.child(
             row()
                 .key("playlists-header")
                 .mt(22.0)
                 .mb(4.0)
                 .px(10.0)
+                .radius(8.0)
+                .fill(if to_top { t.accent_soft } else { Color::TRANSPARENT })
                 .justify_between()
                 .center_y()
                 .on_secondary_press(|_: &mut App, pp: PointerPress, tx: &mut Tx| sidebar_menu(crate::app::sidebar::PLAYLISTS, pp, tx))
@@ -350,27 +389,23 @@ fn sidebar(s: &App, cx: &mut Cx<App>, t: &Theme, compact: bool, width: f32) -> E
                     let menu = rune::PopupMenu::new().item(rune::PopupItem::new("playlist", tr("New Playlist"))).item(rune::PopupItem::new("folder", tr("New Folder")));
                     tx.popup_menu(menu, "new-playlist", |s: &mut App, picked, _| match picked {
                         Some("playlist") => s.new_playlist(vec![]),
-                        Some("folder") => drop(s.new_folder(None)),
+                        Some("folder") => drop(s.new_folder(None, None)),
                         _ => {}
                     });
                 })),
         );
         match &s.playlists {
             Load::Ready(pls) if !pls.is_empty() || !s.folders().is_empty() => {
-                let (groups, loose) = crate::app::sidebar::arrange(s.folders(), pls);
-                for (f, inside) in groups {
-                    lists = lists.child(folder_row(s, f, inside.len(), t));
-                    if !f.collapsed {
-                        if inside.is_empty() {
-                            lists = lists.child(text(tr("Empty: move playlists here from their menu")).font(ty::SMALL).color(t.text3).pl(48.0).pr(10.0).py(6.0).wrap());
-                        }
-                        for p in inside {
-                            lists = lists.child(playlist_row(s, p, 22.0, t));
-                        }
-                    }
+                let (tree, loose) = crate::app::sidebar::arrange(s.folders(), pls);
+                for n in &tree {
+                    lists = folder_rows(s, n, 0, t, lists);
                 }
                 for p in loose {
                     lists = lists.child(playlist_row(s, p, 0.0, t));
+                }
+                // Room below the last row to drop a playlist or folder out of its folder.
+                if s.drag.as_ref().is_some_and(|d| d.item.is_some()) {
+                    lists = lists.child(el().w_full().h(40.0));
                 }
             }
             Load::Ready(_) => lists = lists.child(text(tr("No playlists yet")).font(ty::SMALL).color(t.text3).px(10.0).py(6.0)),
@@ -529,7 +564,12 @@ fn main(s: &App, cx: &mut Cx<App>, t: &Theme) -> El {
 fn drag_ghost(s: &App, t: &Theme) -> El {
     let Some(d) = &s.drag else { return el() };
     let verb = d.target.as_ref().map(|tg| tg.verb(s));
-    let what = if d.songs.len() == 1 { d.label.clone() } else { trf("{label} · {n} songs", &[("label", &d.label), ("n", &d.songs.len())]) };
+    let what = if d.songs.len() == 1 || d.item.is_some() { d.label.clone() } else { trf("{label} · {n} songs", &[("label", &d.label), ("n", &d.songs.len())]) };
+    let kind = match &d.item {
+        Some(SidebarItem::Folder(_)) => &icons::FOLDER,
+        Some(SidebarItem::Playlist(_)) => &icons::PLAYLIST,
+        None => &icons::SONGS,
+    };
     row()
         .key("drag-ghost")
         .absolute(d.at[0] + 14.0, d.at[1] + 10.0)
@@ -541,7 +581,7 @@ fn drag_ghost(s: &App, t: &Theme) -> El {
         .fill(t.raised)
         .border(1.0, if verb.is_some() { t.accent } else { t.line })
         .shadow(8.0, 24.0, t.shadow)
-        .child(icon(&icons::SONGS, 13.0).color(t.text2))
+        .child(icon(kind, 13.0).color(t.text2))
         .child(text(what).font(ty::SMALL_STRONG).color(t.text).truncate().max_w(240.0))
         .child(match verb {
             Some(v) => text(v).font(ty::SMALL).color(t.accent),
