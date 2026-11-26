@@ -2,7 +2,7 @@
 name = "tonearm"
 version = "0.7.0"
 edition = "2024"
-license = "MIT"
+license = "GPL-3.0-only"
 description = "A native Navidrome player for macOS and Windows"
 
 [features]

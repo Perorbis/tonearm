@@ -1,0 +1,40 @@
+# Standard command layer, the same commands in every repository:
+#   task setup / dev / test / lint / check / build
+version: '3'
+
+tasks:
+  setup:
+    desc: Nothing to install beyond Rust; Cargo fetches the dependencies on the first build
+    cmds:
+      - rustup show active-toolchain
+
+  dev:
+    desc: Run the app (debug build)
+    cmds:
+      - cargo run {{.CLI_ARGS}}
+
+  test:
+    desc: The tests (live ones run when their servers are named, see AGENTS.md)
+    cmds:
+      - cargo test {{.CLI_ARGS}}
+
+  lint:
+    desc: The bundled license notices match the dependencies
+    cmds:
+      - python3 packaging/licenses.py --check
+
+  check:
+    desc: Everything that must be green before a merge
+    cmds:
+      - task: lint
+      - task: test
+
+  build:
+    desc: The app bundle for this system (macOS app or Windows zip)
+    cmds:
+      - cmd: packaging/macos/bundle.sh
+        platforms: [darwin]
+      - cmd: powershell -ExecutionPolicy Bypass -File packaging/windows-package.ps1
+        platforms: [windows]
+      - cmd: cargo build --release
+        platforms: [linux]
