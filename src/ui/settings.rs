@@ -385,7 +385,11 @@ pub fn view(s: &App, t: &Theme, w: f32) -> El {
     let hist = s.settings.history;
     c = c.child(setting(
         tr("Listening history"),
-        tr("Keeps what you play, and when, on this computer for the History and Statistics pages. Nothing leaves it."),
+        if s.settings.stats_sync.on() {
+            tr("Keeps what you play, and when, on this computer for the History and Statistics pages, and sends it to your Tonearm Sync server.")
+        } else {
+            tr("Keeps what you play, and when, on this computer for the History and Statistics pages. Nothing leaves it.")
+        },
         switch("history-on", hist, t).on_press(move |s: &mut App| s.set_history_enabled(!hist)),
         t,
     ));
@@ -403,6 +407,7 @@ pub fn view(s: &App, t: &Theme, w: f32) -> El {
     }
 
     c = c.child(integrations_section(s, t));
+    c = c.child(sync_section(s, t));
 
     c = c.child(section(tr("DOWNLOADS"), t));
     let oq = s.settings.offline_quality;
@@ -519,7 +524,7 @@ pub fn view(s: &App, t: &Theme, w: f32) -> El {
     c = c.child(section(tr("ABOUT"), t));
     c = c.child(setting(
         &format!("Tonearm {}", env!("CARGO_PKG_VERSION")),
-        tr("The open-source software Tonearm is built on, and the notices its licenses ask to show."),
+        tr("Free software from Perorbis under the GNU General Public License, version 3: share it and change it. Here are the components it's built on, and the notices their licenses ask to show."),
         widgets::pill("licenses", tr("Open-source licenses"), None, false, t).on_press(|s: &mut App| s.navigate(crate::app::Route::Licenses)),
         t,
     ));
@@ -595,6 +600,196 @@ fn secret_field(key: &'static str, edit: &rune::TextEdit, placeholder: &str, t: 
             .color(t.text)
             .grow(1.0),
     )
+}
+
+/// "just now", "12 min ago", "3 h ago", "2 days ago".
+fn ago(at: u64) -> String {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    let s = now.saturating_sub(at);
+    if s < 60 {
+        tr("just now").into()
+    } else if s < 3600 {
+        trf("{n} min ago", &[("n", &(s / 60))])
+    } else if s < 2 * 86_400 {
+        trf("{n} h ago", &[("n", &(s / 3600))])
+    } else {
+        trf("{n} days ago", &[("n", &(s / 86_400))])
+    }
+}
+
+/// A text field for an address.
+fn plain_field(key: &'static str, edit: &rune::TextEdit, placeholder: &str, t: &Theme, access: fn(&mut App) -> &mut rune::TextEdit, submit: fn(&mut App)) -> El {
+    row().w(240.0).h(34.0).px(10.0).center_y().radius(8.0).fill(t.field).border(1.0, t.line).focus_within_ring(2.0, 0.0, t.accent).child(
+        rune::text_input(edit, ty::BODY)
+            .key(key)
+            .single_line()
+            .on_edit(access)
+            .on_submit(move |s: &mut App, _| submit(s))
+            .placeholder(placeholder, t.text3)
+            .color(t.text)
+            .grow(1.0),
+    )
+}
+
+/// Tonearm Sync: the statistics of every computer you use, on your sync server.
+fn sync_section(s: &App, t: &Theme) -> El {
+    let ss = &s.stats_sync;
+    let cfg = &s.settings.stats_sync;
+    let mut c = col().w_full().child(section(tr("TONEARM SYNC"), t));
+    if let Some(e) = &ss.error {
+        c = c.child(text(e.clone()).key("sync-error").font(ty::SMALL).color(t.danger).wrap().mt(8.0));
+    }
+    if !cfg.on() {
+        let detail = tr("Statistics from all your computers in one place, and on the web. Enter your Tonearm Sync server and the token it gave you. Without it, the statistics count this computer.");
+        let control = if ss.connecting {
+            widgets::pill("sync-connect", tr("Connecting…"), None, false, t).opacity(0.55)
+        } else {
+            row()
+                .gap(8.0)
+                .center_y()
+                .child(
+                    col()
+                        .gap(8.0)
+                        .child(plain_field("sync-url", &ss.url, tr("Server address"), t, |s| &mut s.stats_sync.url, |s| s.connect_stats_sync()))
+                        .child(secret_field("sync-token", &ss.token, tr("Token"), t, |s| &mut s.stats_sync.token, |s| s.connect_stats_sync())),
+                )
+                .child(widgets::pill("sync-connect", tr("Connect"), None, true, t).on_press(|s: &mut App| s.connect_stats_sync()))
+        };
+        return c.child(setting(tr("Sync statistics"), detail, control, t));
+    }
+    let host = cfg.url.trim_start_matches("https://").trim_start_matches("http://");
+    let others = match ss.others.len() {
+        0 => tr("No other computer syncs yet.").to_string(),
+        1 => trf("Also counts {name}.", &[("name", &ss.others[0].name)]),
+        n => trf("Also counts {n} other computers.", &[("n", &n)]),
+    };
+    let when = if ss.busy {
+        tr("Syncing…").to_string()
+    } else {
+        match ss.last {
+            Some(at) => trf("Last synced {when}.", &[("when", &ago(at))]),
+            None => tr("Not synced yet in this session.").to_string(),
+        }
+    };
+    let detail = trf("{account} on {host}, as {device}. {others} {when}", &[("account", &cfg.account), ("host", &host), ("device", &cfg.device_name), ("others", &others), ("when", &when)]);
+    let sync_now = widgets::pill("sync-now", tr("Sync now"), None, false, t);
+    let sync_now = if ss.busy { sync_now.opacity(0.55) } else { sync_now.on_press(|s: &mut App| s.sync_stats_now()) };
+    let web = cfg.url.clone();
+    let control = row()
+        .gap(8.0)
+        .center_y()
+        .child(widgets::pill("sync-web", tr("Open on the Web"), Some(&super::icons::EXTERNAL), false, t).on_press_tx(move |_: &mut App, tx: &mut Tx| {
+            let _ = tx.open_url(&web);
+        }))
+        .child(sync_now)
+        .child(widgets::pill("sync-disconnect", tr("Disconnect"), None, false, t).on_press_tx(|_: &mut App, tx: &mut Tx| {
+            let menu = PopupMenu::new()
+                .item(PopupItem::new("keep", tr("Disconnect")))
+                .item(PopupItem::new("remove", tr("Disconnect and Remove This Computer's Listens From the Server")))
+                .separator()
+                .item(PopupItem::new("cancel", tr("Cancel")));
+            tx.popup_menu(menu, "sync-disconnect", |s: &mut App, picked, _| match picked {
+                Some("keep") => s.disconnect_stats_sync(false),
+                Some("remove") => s.disconnect_stats_sync(true),
+                _ => {}
+            });
+        }));
+    c = c.child(setting(tr("Sync statistics"), &detail, control, t));
+    premium_settings(s, c, t)
+}
+
+/// What the Tonearm Sync account adds beyond the statistics, each when the account has it.
+fn premium_settings(s: &App, mut c: El, t: &Theme) -> El {
+    use crate::app::Load;
+    use crate::cloud;
+    if let Some(e) = &s.cloud.settings_error {
+        c = c.child(text(e.clone()).font(ty::SMALL).color(t.danger).wrap().mt(8.0));
+    }
+    if s.has_feature(cloud::SETTINGS) {
+        let on = s.settings.stats_sync.settings;
+        c = c.child(setting(
+            tr("Sync settings"),
+            tr("Your theme, language, EQ, crossfade, ReplayGain, keyboard shortcuts, sidebar, playlist folders and sorting follow you to your other computers. The output device, memory, streaming quality and downloads stay with each computer."),
+            switch("sync-settings", on, t).on_press(move |s: &mut App| s.set_settings_sync(!on)),
+            t,
+        ));
+    }
+    if s.has_feature(cloud::RECAPS) {
+        match &s.cloud.recap_settings {
+            Load::Ready(r) => {
+                let kinds: [(&'static str, &str, &str, bool, fn(&mut cloud::RecapSettings, bool)); 3] = [
+                    ("recap-weekly", tr("Weekly recap"), tr("Every Monday: last week's listening, top songs, artists and albums."), r.weekly, |r, on| r.weekly = on),
+                    ("recap-monthly", tr("Monthly recap"), tr("On the first of each month: the month before, against the one before that."), r.monthly, |r, on| r.monthly = on),
+                    ("recap-yearly", tr("Yearly recap"), tr("On New Year's Day: your year in music, to look back on and share."), r.yearly, |r, on| r.yearly = on),
+                ];
+                for (key, title, detail, on, set) in kinds {
+                    c = c.child(setting(title, detail, switch(key, on, t).on_press(move |s: &mut App| s.change_recaps(|r| set(r, !on))), t));
+                }
+                if r.weekly || r.monthly || r.yearly {
+                    let saved = r.email.clone().unwrap_or_default();
+                    let typed = s.cloud.recap_email.text.trim().to_string();
+                    let mut control = row().gap(8.0).center_y().child(plain_field("recap-email", &s.cloud.recap_email, tr("Email address"), t, |s| &mut s.cloud.recap_email, |s| s.change_recaps(|_| {})));
+                    if typed != saved {
+                        control = control.child(widgets::pill("recap-email-save", tr("Save"), None, true, t).on_press(|s: &mut App| s.change_recaps(|_| {})));
+                    }
+                    c = c.child(setting(tr("Email recaps"), tr("Optional: recaps also come by email. They're always on the web and on the Statistics page."), control, t));
+                }
+            }
+            Load::Failed(e) => c = c.child(setting(tr("Recaps"), e, widgets::pill("recaps-retry", tr("Try again"), None, false, t).on_press(|s: &mut App| s.load_recaps()), t)),
+            _ => {}
+        }
+    }
+    if s.has_feature(cloud::REMOTE) {
+        let on = s.settings.stats_sync.remote;
+        let detail = if on {
+            trf("Open {url}/remote on your phone, signed in to Tonearm Sync, to see what plays here and control it.", &[("url", &crate::stats_sync::normalize_url(&s.settings.stats_sync.url))])
+        } else {
+            tr("Lets your phone, or any browser signed in to Tonearm Sync, see what plays here and play, pause, skip and change the volume.").to_string()
+        };
+        c = c.child(setting(tr("Remote control"), &detail, switch("remote-on", on, t).on_press(move |s: &mut App| s.set_remote(!on)), t));
+    }
+    if s.has_feature(cloud::TOGETHER) || s.settings.stats_sync.on() {
+        c = c.child(together_setting(s, t));
+    }
+    c
+}
+
+/// Listening together: start a session, join one, or see who's in yours.
+fn together_setting(s: &App, t: &Theme) -> El {
+    let cl = &s.cloud;
+    if let Some(tg) = &cl.together {
+        let others: Vec<&str> = tg.members.iter().filter(|m| m.device != s.settings.stats_sync.device).map(|m| m.name.as_str()).collect();
+        let detail = if tg.host {
+            if others.is_empty() {
+                trf("Your session's code is {code}. Whoever joins with it hears what you play, where you are in it.", &[("code", &tg.code)])
+            } else {
+                trf("Session {code}: {names} listening with you.", &[("code", &tg.code), ("names", &others.join(", "))])
+            }
+        } else {
+            trf("Following {name} in session {code}. Songs play from your own server.", &[("name", &tg.leader), ("code", &tg.code)])
+        };
+        let code = tg.code.clone();
+        let mut control = row().gap(8.0).center_y();
+        if tg.host {
+            control = control.child(widgets::pill("together-copy", tr("Copy Code"), None, false, t).on_press(move |s: &mut App| {
+                s.pending_copy = Some(code.clone());
+                s.toast(tr("Code copied"));
+            }));
+        }
+        control = control.child(widgets::pill("together-leave", if tg.host { tr("End Session") } else { tr("Leave") }, None, false, t).on_press(|s: &mut App| s.leave_together()));
+        return setting(tr("Listen together"), &detail, control, t);
+    }
+    let detail = cl.together_error.clone().unwrap_or_else(|| tr("Start a session and share its code: friends who join hear what you play, in step, from their own Navidrome server. Joining needs a Tonearm Sync account; starting one needs the plan with Listen Together.").into());
+    let busy = cl.together_busy;
+    let mut control = row()
+        .gap(8.0)
+        .center_y()
+        .child(plain_field("together-code", &cl.together_code, tr("Code"), t, |s| &mut s.cloud.together_code, |s| s.join_together()).w(110.0))
+        .child(widgets::pill("together-join", tr("Join"), None, false, t).on_press(|s: &mut App| s.join_together()));
+    if s.has_feature(crate::cloud::TOGETHER) {
+        control = control.child(widgets::pill("together-start", tr("Start Session"), None, true, t).on_press(|s: &mut App| s.start_together()));
+    }
+    setting(tr("Listen together"), &detail, if busy { control.opacity(0.55) } else { control }, t)
 }
 
 /// Last.fm and ListenBrainz (through the server), and lyrics from LRCLIB.

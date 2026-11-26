@@ -244,14 +244,23 @@ fn now_secs() -> u64 {
 fn device(s: &App, d: &DeviceStats, inner: f32, half: f32, wide: bool, cols: usize, tw: f32, t: &Theme) -> El {
     let offset = local_offset();
     let since = date_label((d.since as i64 + offset).div_euclid(86_400));
+    let everywhere = s.stats_everywhere();
     let mut note = if d.listens == 0 { tr("Nothing heard here yet: what you play shows up here.").to_string() } else { trf("Since {date}", &[("date", &since)]) };
+    if everywhere {
+        note = format!("{note} · {}", trf("This computer and {n} more, through Tonearm Sync", &[("n", &s.stats_sync.others.len())]));
+    }
     if !s.settings.history {
         note = format!("{note} · {}", tr("History is paused, so nothing new is counted."));
     }
-    let mut c = col()
-        .w(inner)
-        .child(text(tr("On this computer")).font(ty::TITLE).color(t.text))
-        .child(text(note).font(ty::SMALL).color(t.text3).mt(4.0).mb(14.0).wrap().max_w(inner));
+    let title = text(if everywhere { tr("On all your computers") } else { tr("On this computer") }).font(ty::TITLE).color(t.text);
+    let heading = if s.settings.stats_sync.on() && !s.stats_sync.others.is_empty() {
+        let here = widgets::pill("stats-scope-here", tr("This computer"), None, !everywhere, t).on_press(|s: &mut App| s.set_stats_everywhere(false));
+        let all = widgets::pill("stats-scope-all", tr("All computers"), None, everywhere, t).on_press(|s: &mut App| s.set_stats_everywhere(true));
+        row().w(inner).justify_between().center_y().gap(12.0).child(title).child(row().gap(6.0).center_y().child(here).child(all))
+    } else {
+        row().w(inner).child(title)
+    };
+    let mut c = col().w(inner).child(heading).child(text(note).font(ty::SMALL).color(t.text3).mt(4.0).mb(14.0).wrap().max_w(inner));
     if d.listens == 0 {
         return c;
     }
@@ -281,6 +290,48 @@ fn device(s: &App, d: &DeviceStats, inner: f32, half: f32, wide: bool, cols: usi
         wide,
     ));
     c.child(pair(device_genres(d, half, t), el().w(half), wide))
+}
+
+/// What a recap covers: "Week of 17 November 2026", "November 2026", "2026".
+fn recap_label(r: &crate::cloud::Recap) -> String {
+    let day = (r.start + local_offset()).div_euclid(86_400);
+    match r.kind.as_str() {
+        "week" => trf("Week of {date}", &[("date", &date_label(day))]),
+        "month" => crate::history::month_label(day),
+        _ => crate::history::year_of(day).to_string(),
+    }
+}
+
+/// The recaps Tonearm Sync wrote: each opens on the web, and can be shared.
+fn recaps(s: &App, w: f32, t: &Theme) -> El {
+    let mut c = col().w(w).child(section(tr("Recaps"), t));
+    let list = match &s.cloud.recaps {
+        Load::Ready(l) => l,
+        Load::Failed(e) => return c.child(text(e.clone()).font(ty::SMALL).color(t.text3).wrap()),
+        _ => return c.child(widgets::loading(t, tr("Asking Tonearm Sync…"))),
+    };
+    let wanted = matches!(&s.cloud.recap_settings, Load::Ready(r) if r.weekly || r.monthly || r.yearly);
+    if list.is_empty() {
+        let note = if wanted { tr("Your first recap comes when the week, month or year you chose is over.") } else { tr("Turn on weekly, monthly or yearly recaps in Settings → Tonearm Sync.") };
+        return c.child(text(note).font(ty::BODY).color(t.text3).wrap());
+    }
+    for r in list.iter().take(8) {
+        let (open, share) = (r.id.clone(), r.id.clone());
+        let numbers = format!("{} · {}", fmt_listened(r.secs as f64), play_count(r.plays));
+        c = c.child(
+            row()
+                .key(format!("recap-{}", r.id))
+                .w(w)
+                .py(10.0)
+                .gap(12.0)
+                .center_y()
+                .border_sides([0.0, 0.0, 1.0, 0.0], t.line)
+                .child(col().grow(1.0).min_w(0.0).gap(2.0).child(text(recap_label(r)).font(ty::BODY_STRONG).color(t.text).truncate()).child(text(numbers).font(ty::SMALL).color(t.text3)))
+                .child(widgets::pill(&format!("recap-share-{}", r.id), tr("Copy Link"), None, false, t).on_press(move |s: &mut App| s.share_recap(&share)))
+                .child(widgets::pill(&format!("recap-open-{}", r.id), tr("Open"), Some(&icons::EXTERNAL), false, t).on_press(move |s: &mut App| s.open_recap(&open))),
+        );
+    }
+    c
 }
 
 fn top_albums(s: &App, st: &LibraryStats, w: f32, t: &Theme) -> El {
@@ -391,6 +442,9 @@ pub fn view(s: &App, t: &Theme, w: f32) -> El {
     match &s.device_stats {
         Load::Ready(d) => c = c.child(device(s, d, inner, half, wide, cols, tw, t)),
         _ => c = c.child(widgets::loading(t, tr("Counting what you played…"))),
+    }
+    if s.has_feature(crate::cloud::RECAPS) {
+        c = c.child(recaps(s, inner, t));
     }
 
     let st = &s.player.status;

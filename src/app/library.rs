@@ -120,6 +120,7 @@ impl App {
         self.reset_integrations();
         self.folder_edit = None;
         self.device_stats = Load::Idle;
+        self.stats_sync_account_changed();
         self.lyric_search.set_account(&self.settings.tag());
         self.offline_mode = false;
         self.resume_downloads();
@@ -278,9 +279,12 @@ impl App {
             Route::Stats => {
                 self.load_stats(false);
                 self.load_device_stats();
+                self.stats_sync_if_stale();
+                self.load_recaps();
             }
             Route::History => self.load_history(),
-            Route::Search | Route::Settings | Route::Licenses | Route::Downloads => {}
+            Route::Settings => self.load_recaps(),
+            Route::Search | Route::Licenses | Route::Downloads => {}
             Route::Equalizer => self.ensure_eq_browser(),
         }
     }

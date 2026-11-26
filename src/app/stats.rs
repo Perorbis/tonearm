@@ -1,4 +1,5 @@
-//! Statistics: what was heard on this computer (counted on a worker from the listening log), the
+//! Statistics: what was heard on this computer, or with Tonearm Sync on all of them (counted on a
+//! worker from the listening logs), the
 //! library in numbers (from the server's album lists), what this session played, and where memory
 //! and disk go.
 
@@ -343,9 +344,10 @@ impl App {
             self.device_stats = Load::Loading;
         }
         let (file, history) = (self.listens.file(), self.listens.history_file());
+        let everywhere = self.stats_everywhere();
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
         let offset = crate::history::local_offset();
-        let count = move || summarize_device(&crate::listens::read(&file, &history), now, offset);
+        let count = move || summarize_device(&crate::listens::read_all(&file, &history, everywhere), now, offset);
         if self.sync {
             self.device_stats = Load::Ready(count());
             return;
@@ -362,6 +364,11 @@ impl App {
         self.listening = None;
         self.listens.clear();
         self.device_stats = Load::Ready(DeviceStats { days: vec![0; RECENT_DAYS], ..Default::default() });
+        // Tonearm Sync replaces this computer's copy with the empty log.
+        self.stats_sync_soon(1.0);
+        if self.stats_everywhere() {
+            self.load_device_stats();
+        }
         self.toast(tr("Statistics on this computer cleared"));
     }
 
@@ -392,6 +399,7 @@ impl App {
             && self.settings.history
         {
             self.listens.record(&l);
+            self.stats_sync_soon(super::stats_sync::AFTER_LISTEN);
         }
     }
 

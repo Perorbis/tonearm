@@ -5,6 +5,7 @@
 //! every listen in a few short fields, so the numbers cover all the time Tonearm has been used
 //! here. One line of JSON per listen in `<data>/listens/<tag>.jsonl`, appended as songs end, read
 //! only while the Statistics page counts. A new log starts with the plays the History holds.
+//! With Tonearm Sync on, the log also goes to the sync server (`crate::stats_sync`).
 
 use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
@@ -122,13 +123,45 @@ impl Log {
         }
     }
 
-    /// Forgets every listen. The empty log stays, so it doesn't start from the History again.
+    /// Forgets every listen. The empty log stays, so it doesn't start from the History again,
+    /// and it starts a new generation, so Tonearm Sync replaces its copy instead of adding to it.
     pub fn clear(&self) {
         if let Some(dir) = self.file.parent() {
             let _ = std::fs::create_dir_all(dir);
         }
         let _ = std::fs::write(&self.file, b"");
+        let _ = std::fs::write(generation_file(&self.file), crate::stats_sync::random_id());
     }
+
+    /// Starts a new generation without clearing (Tonearm Sync then replaces its copy).
+    pub fn new_generation(&self) {
+        let _ = std::fs::write(generation_file(&self.file), crate::stats_sync::random_id());
+    }
+
+    /// The log's generation: a name that changes each time it's cleared (`<tag>.gen`).
+    pub fn generation(&self) -> String {
+        generation(&self.file)
+    }
+}
+
+fn generation_file(file: &Path) -> PathBuf {
+    file.with_extension("gen")
+}
+
+/// `file`'s generation, named the first time it's asked for.
+pub fn generation(file: &Path) -> String {
+    let gen_file = generation_file(file);
+    if let Ok(g) = std::fs::read_to_string(&gen_file)
+        && crate::stats_sync::valid_id(g.trim())
+    {
+        return g.trim().to_string();
+    }
+    let g = crate::stats_sync::random_id();
+    if let Some(dir) = gen_file.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    let _ = std::fs::write(&gen_file, &g);
+    g
 }
 
 /// Starts a log that doesn't exist yet with the plays in the History.
@@ -167,6 +200,17 @@ pub fn read(file: &Path, history: &Path) -> Vec<Listen> {
     out
 }
 
+/// Every listen here and, with `others`, those Tonearm Sync brought from your other computers,
+/// oldest first.
+pub fn read_all(file: &Path, history: &Path, others: bool) -> Vec<Listen> {
+    let mut out = read(file, history);
+    if others {
+        out.extend(crate::stats_sync::read_others(file));
+        out.sort_by_key(|l| l.at);
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -188,8 +232,11 @@ mod tests {
         assert_eq!(back.len(), 2);
         assert!(back[0].from_history && back[0].counted && back[0].at == 900 && back[0].secs == 200);
         assert!(back[1].skipped());
+        let before = log.generation();
+        assert_eq!(before, log.generation(), "a generation stays until the log is cleared");
         log.clear();
         assert!(read(&log.file(), &log.history_file()).is_empty(), "a cleared log doesn't start again from the History");
+        assert_ne!(before, log.generation(), "clearing starts a new generation");
         let _ = std::fs::remove_dir_all(dir);
     }
 
