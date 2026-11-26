@@ -104,6 +104,21 @@ Electron.
   the library in numbers from the server (albums, artists, songs, hours, plays, the years it
   spans), its most played albums and artists, albums by decade, the biggest genres, this
   session's listening, and where memory and disk go.
+- **Tonearm Sync (add-on):** connect Settings → Tonearm Sync to a sync server and the
+  Statistics page counts every computer you use (switch between *This computer* and *All
+  computers*), and the server shows them on the web. Each computer sends its own listening log
+  and keeps a copy of the others', so the numbers are there offline too. Without it, nothing
+  leaves the computer. `docs/sync-api.md` is the API. With a Tonearm Sync account, also:
+  - **Settings that follow you:** theme, language, EQ, crossfade, ReplayGain, shortcuts, the
+    sidebar, playlist folders and sorting, newest change wins per setting. What belongs to one
+    computer (output device, memory, streaming quality, downloads) stays there.
+  - **Recaps:** weekly, monthly and yearly, each switched on by itself; on the web, on the
+    Statistics page, by email if you like, and shareable with a public link.
+  - **Remote control:** your phone (the browser at `<server>/remote` today, the phone app later)
+    sees what plays and plays, pauses, skips, seeks and sets the volume. Off by default.
+  - **Listen together:** start a session and share its code; whoever joins hears what you play,
+    in step, from their own Navidrome server (the same song by id on the same server, found by
+    title and artist on another).
 - **Now Playing:** the cover large on a wash of its colours, with synced lyrics that follow
   the song (click a line to jump to it) or what's up next.
 - **Fits any window:** below about 1080 points wide the sidebar becomes a rail of icons (search
@@ -181,9 +196,20 @@ For development, `cargo run` opens the window on macOS, Windows or Linux.
 | Sidebar pages and playlist folders | `src/app/sidebar.rs` |
 | Integrations: Navidrome's own API (Last.fm, ListenBrainz links), LRCLIB lyrics | `src/navidrome.rs`, `src/app/integrations.rs`, `src/lrclib.rs` |
 | Statistics: the listening log, counting it and the library | `src/listens.rs`, `src/app/stats.rs`, `src/ui/stats.rs` |
+| Tonearm Sync: the client, and the server it talks to | `src/stats_sync.rs`, `src/app/stats_sync.rs`, `docs/sync-api.md` |
+| Tonearm Sync's premium features: settings, recaps, remote, listening together | `src/cloud.rs`, `src/app/cloud.rs`, `src/app/remote.rs`, `src/app/together.rs` |
 | Translations (`tr`/`trf`, a table per language) | `src/i18n/` |
 
-## Licenses
+## License
+
+Tonearm is free software: you can redistribute it and change it under the terms of the
+[GNU General Public License, version 3](LICENSE) (`GPL-3.0-only`). It comes without any
+warranty. Copyright © Perorbis GmbH and the contributors.
+
+Contributions are welcome; [CONTRIBUTING.md](CONTRIBUTING.md) says how, including the
+contributor agreement each contributor signs once.
+
+### Third-party notices
 
 Settings → About → Open-source licenses shows the notices of the components compiled into the
 app whose licenses require them (MIT, BSD, ISC, Apache-2.0, MPL-2.0, Unicode, CDLA, and the

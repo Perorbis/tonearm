@@ -1,0 +1,17 @@
+# Machine-readable service metadata.
+name: tonearm
+description: Native Navidrome player for macOS and Windows
+created: 2026-11-13
+
+# idea | prototype | product | maintenance | sunset
+stage: product
+
+stack: rust (rune)
+type: desktop-app
+license: GPL-3.0-only
+
+deploy:
+  # Signed downloads in the public releases repository, which installed copies update from.
+  releases: github.com/Perorbis/tonearm-releases
+
+dependencies: []
