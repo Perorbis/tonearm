@@ -13,6 +13,10 @@ pub mod sleep;
 pub mod playback;
 pub mod shortcuts;
 pub mod stats;
+pub mod stats_sync;
+pub mod cloud;
+pub mod remote;
+pub mod together;
 pub mod sidebar;
 pub mod integrations;
 pub mod wave;
@@ -371,6 +375,12 @@ pub struct App {
     pub stats_busy: bool,
     /// What was heard on this computer, while the Statistics page shows.
     pub device_stats: Load<stats::DeviceStats>,
+    pub stats_sync: stats_sync::StatsSync,
+    pub cloud: cloud::Cloud,
+    /// The settings were saved since the last look: they go to Tonearm Sync soon.
+    settings_changed: std::cell::Cell<bool>,
+    /// Where the settings file is (Tonearm Sync keeps its own beside it).
+    config_dir: std::path::PathBuf,
     /// New versions: looking, downloading, and the one waiting for the quit.
     pub updates: updates::Updates,
 }
@@ -517,6 +527,10 @@ impl App {
             stats: Load::Idle,
             stats_busy: false,
             device_stats: Load::Idle,
+            stats_sync: stats_sync::StatsSync::default(),
+            cloud: cloud::Cloud::default(),
+            settings_changed: std::cell::Cell::new(false),
+            config_dir: dirs.config.clone(),
             updates: updates::Updates::new(),
         };
         app.art.set_budget_mb(app.settings.art_memory_mb);
@@ -527,6 +541,7 @@ impl App {
 
     pub fn save_settings(&self) {
         self.saver.save(&self.settings);
+        self.settings_changed.set(true);
     }
 
     /// Runs `work` against the server on the pool, then `done` with its answer on the UI thread.
@@ -745,6 +760,8 @@ pub fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
         s.lyric_scrolled = None;
     }
     s.updates_poll(now, tx);
+    s.stats_sync_poll(now, tx);
+    s.cloud_poll(now, tx);
     if !s.media_ready {
         s.media_ready = true;
         s.start_media(None);

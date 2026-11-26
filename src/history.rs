@@ -155,6 +155,21 @@ pub fn date_label(day: i64) -> String {
     trf("{d} {month} {y}", &[("d", &d), ("month", &month), ("y", &y)])
 }
 
+/// "November 2026", for a day count since 1970-01-01.
+pub fn month_label(day: i64) -> String {
+    let (y, m, _) = civil(day);
+    let months = [
+        tr("January"), tr("February"), tr("March"), tr("April"), tr("May"), tr("June"),
+        tr("July"), tr("August"), tr("September"), tr("October"), tr("November"), tr("December"),
+    ];
+    trf("{month} {y}", &[("month", &months[(m - 1) as usize]), ("y", &y)])
+}
+
+/// The year of a day count since 1970-01-01.
+pub fn year_of(day: i64) -> i64 {
+    civil(day).0
+}
+
 /// The time of day, "21:07", in local time.
 pub fn clock_of(at: u64, offset: i64) -> String {
     let secs = (at as i64 + offset).rem_euclid(86_400);

@@ -26,6 +26,8 @@ mod offline;
 mod queue;
 mod subsonic;
 mod ui;
+mod cloud;
+mod stats_sync;
 mod update;
 
 use app::App;

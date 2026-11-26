@@ -57,7 +57,7 @@ fn wait_for_lastfm(n: &Native) -> Option<LastfmLink> {
 
 impl App {
     /// Runs `work` on a thread of its own (it needs no Subsonic client), then `done` here.
-    fn in_background<T: Send + 'static>(&mut self, work: impl FnOnce() -> T + Send + 'static, done: impl FnOnce(&mut App, T) + Send + 'static) {
+    pub(super) fn in_background<T: Send + 'static>(&mut self, work: impl FnOnce() -> T + Send + 'static, done: impl FnOnce(&mut App, T) + Send + 'static) {
         if self.sync {
             let r = work();
             done(self, r);

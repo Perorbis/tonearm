@@ -310,9 +310,51 @@ pub struct Settings {
     pub playlist_folders: HashMap<String, Vec<PlaylistFolder>>,
     /// When the server has no lyrics for a song, look them up on LRCLIB.
     pub lrclib: bool,
+    /// Tonearm Sync: statistics from all your computers in one place.
+    pub stats_sync: SyncSettings,
     /// Where no keychain exists (Linux development builds).
     pub token: Option<String>,
     pub salt: Option<String>,
+}
+
+/// Tonearm Sync's settings. The token is in the keychain.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SyncSettings {
+    /// The sync server ("https://sync.example.com"); empty while sync is off.
+    pub url: String,
+    /// The account on it, as the server named it.
+    pub account: String,
+    /// This computer, to the server: named once, kept across connections.
+    pub device: String,
+    /// What the server shows for this computer.
+    pub device_name: String,
+    /// What the account may use (`crate::cloud`), as the server last said.
+    pub features: Vec<String>,
+    /// Settings follow you to your other computers (with the `settings` feature).
+    pub settings: bool,
+    /// Your phone (or a browser) can see what plays here and control it (`remote`).
+    pub remote: bool,
+    /// Where no keychain exists (Linux development builds).
+    pub token: Option<String>,
+}
+
+impl Default for SyncSettings {
+    fn default() -> Self {
+        SyncSettings { url: String::new(), account: String::new(), device: String::new(), device_name: String::new(), features: Vec::new(), settings: true, remote: false, token: None }
+    }
+}
+
+impl SyncSettings {
+    pub fn on(&self) -> bool {
+        !self.url.is_empty()
+    }
+
+    /// Connected, and the account has `feature`. A server that names no features has only the
+    /// statistics.
+    pub fn has(&self, feature: &str) -> bool {
+        self.on() && (self.features.iter().any(|f| f == feature) || (self.features.is_empty() && feature == crate::cloud::STATS))
+    }
 }
 
 impl Default for Settings {
@@ -351,6 +393,7 @@ impl Default for Settings {
             sidebar_order: Vec::new(),
             playlist_folders: HashMap::new(),
             lrclib: false,
+            stats_sync: SyncSettings::default(),
             token: None,
             salt: None,
         }
@@ -515,4 +558,48 @@ pub fn forget_credentials(settings: &mut Settings) {
     settings.accounts.retain(|a| !(a.server == server && a.user == user));
     settings.token = None;
     settings.salt = None;
+}
+
+/// The keychain entry of a sync server's token.
+fn sync_entry(url: &str) -> String {
+    format!("sync:{url}")
+}
+
+/// Keeps the token for the sync server `sync.url`. Runs on a worker (the keychain may block).
+pub fn store_sync_token(sync: &mut SyncSettings, token: &str) -> Result<(), String> {
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    {
+        let entry = keyring::Entry::new("Tonearm", &sync_entry(&sync.url)).map_err(|e| e.to_string())?;
+        entry.set_password(token).map_err(|e| e.to_string())?;
+        sync.token = None;
+        Ok(())
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    {
+        let _ = sync_entry;
+        sync.token = Some(token.to_string());
+        Ok(())
+    }
+}
+
+/// The token for the sync server `sync.url`, when there is one.
+pub fn load_sync_token(sync: &SyncSettings) -> Option<String> {
+    if let Some(t) = &sync.token {
+        return Some(t.clone());
+    }
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    {
+        keyring::Entry::new("Tonearm", &sync_entry(&sync.url)).ok()?.get_password().ok()
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    None
+}
+
+/// Takes the sync server's token out of the keychain.
+pub fn forget_sync_token(sync: &mut SyncSettings) {
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    if let Ok(entry) = keyring::Entry::new("Tonearm", &sync_entry(&sync.url)) {
+        let _ = entry.delete_credential();
+    }
+    sync.token = None;
 }
