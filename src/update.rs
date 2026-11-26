@@ -16,10 +16,15 @@ use std::time::Duration;
 
 use serde::Deserialize;
 
-/// Where the newest release is listed: GitHub's API for the releases repository. A feed answers
+/// Where the newest release is listed, in the order asked: GitHub's API for the releases
+/// repository in the Perorbis organization, then where it was before the move, so copies keep
+/// updating on either side of it (a repository that isn't there answers 404). A feed answers
 /// with the release's version (`tag_name`), page (`html_url`) and files (`assets`, each a
 /// `name` and `browser_download_url`); a feed hosted elsewhere only needs those fields.
-pub const FEED: &str = "https://api.github.com/repos/antonb64/tonearm-releases/releases/latest";
+pub const FEEDS: &[&str] = &[
+    "https://api.github.com/repos/Perorbis/tonearm-releases/releases/latest",
+    "https://api.github.com/repos/antonb64/tonearm-releases/releases/latest",
+];
 
 /// The public half of the key CI signs releases with (minisign).
 pub const PUBLIC_KEY: &str = "RWT4q6gjKtNWLJNAwd3mjnewXMiN2D8i4wWimP620sOUu0p5l1Zkw/0I";
@@ -33,13 +38,13 @@ const MAX_BYTES: u64 = 300 << 20;
 /// Where to look for updates, when this copy looks at all. The packaging scripts build with
 /// `TONEARM_UPDATES` set; a development build leaves it out, so `cargo run` never replaces
 /// itself. `TONEARM_UPDATE_FEED` turns updates on in any build, against another feed, to try them.
-pub fn feed() -> Option<String> {
+pub fn feed() -> Option<Vec<String>> {
     if let Ok(url) = std::env::var("TONEARM_UPDATE_FEED")
         && !url.is_empty()
     {
-        return Some(url);
+        return Some(vec![url]);
     }
-    option_env!("TONEARM_UPDATES").map(|_| FEED.to_string())
+    option_env!("TONEARM_UPDATES").map(|_| FEEDS.iter().map(|f| f.to_string()).collect())
 }
 
 /// A release newer than this copy.
@@ -154,11 +159,25 @@ fn found(r: Option<ureq::http::Response<ureq::Body>>) -> Result<ureq::http::Resp
     r.ok_or_else(|| "the update server doesn't have the download".to_string())
 }
 
-/// The newest release, when it's newer than this copy. A feed with no release yet answers 404.
-pub fn check(feed: &str) -> Result<Option<Release>, String> {
-    let Some(mut resp) = get(&agent(), feed)? else { return Ok(None) };
-    let body = resp.body_mut().with_config().limit(1 << 20).read_to_vec().map_err(|e| e.to_string())?;
-    Ok(parse(&body)?.filter(|r| is_newer(&r.version, CURRENT)))
+/// The newest release, when it's newer than this copy, from the first feed that has one. A feed
+/// with no release yet, or a repository that isn't there, answers 404, and the next is asked;
+/// when none answers, the first failure is the answer.
+pub fn check(feeds: &[String]) -> Result<Option<Release>, String> {
+    let agent = agent();
+    let mut failed = None;
+    for feed in feeds {
+        match get(&agent, feed) {
+            Ok(Some(mut resp)) => {
+                let body = resp.body_mut().with_config().limit(1 << 20).read_to_vec().map_err(|e| e.to_string())?;
+                return Ok(parse(&body)?.filter(|r| is_newer(&r.version, CURRENT)));
+            }
+            Ok(None) => {}
+            Err(e) => {
+                failed.get_or_insert(e);
+            }
+        }
+    }
+    failed.map_or(Ok(None), Err)
 }
 
 /// Downloads `release`'s file and checks its signature; `progress` hears the bytes so far and
@@ -371,6 +390,45 @@ impl Staged {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A feed on this machine: `/gone` answers 404 (a repository not there), `/down` 500, and
+    /// anything else a release far newer than this copy.
+    fn feed_server() -> String {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        std::thread::spawn(move || {
+            for mut s in listener.incoming().flatten() {
+                let mut buf = [0u8; 4096];
+                let n = s.read(&mut buf).unwrap_or(0);
+                let head = String::from_utf8_lossy(&buf[..n]).to_string();
+                let path = head.split(' ').nth(1).unwrap_or("").to_string();
+                let (status, body) = match path.as_str() {
+                    "/gone" => ("404 Not Found", "{}".to_string()),
+                    "/down" => ("500 Oops", "{}".to_string()),
+                    _ => ("200 OK", r#"{"tag_name":"v999.0.0","html_url":"https://example.com/r","assets":[]}"#.to_string()),
+                };
+                let _ = write!(s, "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+            }
+        });
+        format!("http://{addr}")
+    }
+
+    #[test]
+    fn asks_the_next_feed_when_one_isnt_there() {
+        let url = feed_server();
+        let feeds = |paths: &[&str]| paths.iter().map(|p| format!("{url}{p}")).collect::<Vec<_>>();
+        // Before the move: the Perorbis repository isn't there yet, the old one answers.
+        assert_eq!(check(&feeds(&["/gone", "/old"])).unwrap().unwrap().version, "999.0.0");
+        // After it: the first answers.
+        assert_eq!(check(&feeds(&["/new", "/gone"])).unwrap().unwrap().version, "999.0.0");
+        // One failing doesn't stop the other answering.
+        assert!(check(&feeds(&["/down", "/old"])).unwrap().is_some());
+        // Nowhere to be found is no update; a failure with nothing else is the failure.
+        assert_eq!(check(&feeds(&["/gone", "/gone"])), Ok(None));
+        assert!(check(&feeds(&["/down", "/gone"])).is_err());
+        assert!(FEEDS[0].contains("/Perorbis/tonearm-releases/") && FEEDS[1].contains("/antonb64/tonearm-releases/"));
+    }
 
     /// A key made for these tests alone, and its signature of `PAYLOAD` with the trusted comment
     /// "tonearm 0.4.0 Tonearm-0.4.0-macos.zip".

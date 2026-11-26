@@ -77,10 +77,11 @@ jobs:
       - uses: softprops/action-gh-release@v2
         with:
           files: dist/*
-      # The public repository installed copies update from (this one is private).
+      # The public repository installed copies update from (src/update.rs lists where they
+      # look); the repository variable RELEASES_REPOSITORY names where this run publishes.
       - uses: softprops/action-gh-release@v2
         with:
-          repository: antonb64/tonearm-releases
+          repository: ${{ vars.RELEASES_REPOSITORY }}
           token: ${{ secrets.RELEASES_TOKEN }}
           tag_name: ${{ github.ref_name }}
           name: Tonearm ${{ github.ref_name }}
