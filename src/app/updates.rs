@@ -32,8 +32,8 @@ pub enum UpdateState {
 }
 
 pub struct Updates {
-    /// Where to look; none in development builds.
-    pub feed: Option<String>,
+    /// Where to look, in order; none in development builds.
+    pub feed: Option<Vec<String>>,
     pub install: Result<Install, Blocked>,
     pub state: UpdateState,
     staged: Option<Staged>,
@@ -170,7 +170,7 @@ impl App {
 }
 
 /// One look: the newest release, its download, and the new copy unpacked beside this one.
-fn look(feed: &str, install: Result<Install, Blocked>, report: impl Fn(UpdateState)) -> Result<Found, String> {
+fn look(feed: &[String], install: Result<Install, Blocked>, report: impl Fn(UpdateState)) -> Result<Found, String> {
     let Some(release) = update::check(feed)? else { return Ok(Found::Nothing) };
     // A release without a download for this system.
     let Some(file) = release.file.clone() else { return Ok(Found::Nothing) };
