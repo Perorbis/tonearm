@@ -1,5 +1,11 @@
 name: build
 
+# Linux jobs run on the Perorbis runners the repository variables name: CI_RUNNER (perorbis-ci)
+# for the tests and the Windows build, cross-compiled; BUILD_RUNNER (perorbis-build) for signing
+# and publishing a release, the only job with secrets. Unset, they run on GitHub's runners. The
+# macOS build needs a Mac: MACOS_RUNNER names a self-hosted one, unset it is GitHub's macos-15.
+# The Linux jobs run in a container, so they need nothing installed on the runner but Docker.
+
 on:
   push:
     branches: [main]
@@ -9,10 +15,11 @@ on:
 
 jobs:
   test:
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-24.04' }}
+    container: rust:1-bookworm
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update && sudo apt-get install -y libasound2-dev libxkbcommon-dev libwayland-dev libssl-dev pkg-config
+      - run: apt-get update && apt-get install -y libasound2-dev libxkbcommon-dev libwayland-dev libssl-dev pkg-config python3
       - uses: Swatinem/rust-cache@v2
       - run: cargo test
       - name: The bundled license notices match the dependencies
@@ -21,7 +28,7 @@ jobs:
           python3 packaging/licenses.py --check
 
   macos:
-    runs-on: macos-15
+    runs-on: ${{ vars.MACOS_RUNNER || 'macos-15' }}
     steps:
       - uses: actions/checkout@v4
       - uses: Swatinem/rust-cache@v2
@@ -31,12 +38,35 @@ jobs:
           name: Tonearm-macos
           path: target/macos/*.zip
 
+  # Cross-compiled on Linux (packaging/windows-cross.sh); packaging/windows-package.ps1 builds
+  # the same on a Windows machine.
   windows:
-    runs-on: windows-latest
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-24.04' }}
+    container: rust:1-bookworm
+    env:
+      CARGO_XWIN_VERSION: v0.23.1
     steps:
       - uses: actions/checkout@v4
+      - name: Cross-compiler for Windows
+        run: |
+          set -euo pipefail
+          apt-get update && apt-get install -y clang lld llvm zip
+          f="cargo-xwin-$CARGO_XWIN_VERSION.x86_64-unknown-linux-musl.tar.gz"
+          cd "$RUNNER_TEMP"
+          curl -fsSLO "https://github.com/rust-cross/cargo-xwin/releases/download/$CARGO_XWIN_VERSION/$f"
+          curl -fsSLO "https://github.com/rust-cross/cargo-xwin/releases/download/$CARGO_XWIN_VERSION/$f.sha256"
+          sha256sum -c "$f.sha256"
+          tar -xzf "$f" -C "$CARGO_HOME/bin"
+          rustup target add x86_64-pc-windows-msvc
+      # The Windows SDK and CRT that cargo xwin downloads on its first run.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/cargo-xwin
+          key: cargo-xwin-${{ env.CARGO_XWIN_VERSION }}
       - uses: Swatinem/rust-cache@v2
-      - run: powershell -ExecutionPolicy Bypass -File packaging/windows-package.ps1
+        with:
+          key: windows
+      - run: packaging/windows-cross.sh
       - uses: actions/upload-artifact@v4
         with:
           name: Tonearm-windows
@@ -47,10 +77,12 @@ jobs:
   release:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: [macos, windows]
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.BUILD_RUNNER || 'ubuntu-24.04' }}
+    container: debian:bookworm-slim
     permissions:
       contents: write
     steps:
+      - run: apt-get update && apt-get install -y ca-certificates minisign
       - uses: actions/download-artifact@v4
         with:
           path: dist
@@ -66,7 +98,6 @@ jobs:
           for f in "Tonearm-$version-macos.zip" "Tonearm-$version-windows-x64.zip" "Tonearm-$version-windows-x64.exe"; do
             test -f "dist/$f" || { echo "dist/$f is missing: does Cargo.toml's version match the tag?"; exit 1; }
           done
-          sudo apt-get update && sudo apt-get install -y minisign
           key="$RUNNER_TEMP/minisign.key"
           printf '%s\n' "$UPDATE_SIGNING_KEY" > "$key"
           for f in dist/Tonearm-*; do
