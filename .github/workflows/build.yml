@@ -13,6 +13,11 @@ on:
   pull_request:
   workflow_dispatch:
 
+# In a container GitHub runs steps with sh; the scripts here need bash.
+defaults:
+  run:
+    shell: bash
+
 jobs:
   test:
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-24.04' }}
