@@ -38,3 +38,8 @@ tasks:
         platforms: [windows]
       - cmd: cargo build --release
         platforms: [linux]
+
+  build:windows:
+    desc: The Windows downloads, cross-compiled on Linux (needs cargo-xwin, clang, lld, llvm, zip)
+    cmds:
+      - packaging/windows-cross.sh

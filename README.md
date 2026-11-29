@@ -164,6 +164,9 @@ powershell -ExecutionPolicy Bypass -File packaging/windows-package.ps1
 target\windows\Tonearm.exe
 ```
 
+Or cross-compiled on Linux, as CI does, with [cargo-xwin](https://github.com/rust-cross/cargo-xwin),
+clang, lld, llvm and zip: `packaging/windows-cross.sh` (`task build:windows`).
+
 **GitHub Actions** (`.github/workflows/build.yml`) builds both on every push and attaches
 `Tonearm-<version>-macos.zip` and `Tonearm-<version>-windows-x64.zip` to a release for a `v*`
 tag.
