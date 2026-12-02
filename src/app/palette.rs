@@ -88,7 +88,7 @@ pub(crate) const ACTIONS: [(Action, &str); 13] = [
 ];
 
 /// Every word typed appears in `hay`, ignoring case.
-fn matches(hay: &str, words: &[String]) -> bool {
+pub(crate) fn matches(hay: &str, words: &[String]) -> bool {
     let hay = hay.to_lowercase();
     words.iter().all(|w| hay.contains(w.as_str()))
 }

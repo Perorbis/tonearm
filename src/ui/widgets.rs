@@ -97,6 +97,22 @@ pub fn album_tile(s: &App, a: &Album, w: f32, t: &Theme, sub: Option<String>) ->
         .child(text(sub).font(ty::SMALL).color(t.text2).truncate().w(w))
 }
 
+/// A playlist: its cover, its name, and how many songs.
+pub fn playlist_tile(s: &App, p: &crate::subsonic::Playlist, w: f32, t: &Theme) -> El {
+    let open = p.id.clone();
+    let sub = if p.song_count == 1 { tr("1 song").to_string() } else { trf("{songs} songs", &[("songs", &p.song_count)]) };
+    col()
+        .key(format!("pl-tile-{}", p.id))
+        .w(w)
+        .gap(3.0)
+        .hover_group()
+        .cursor(Cursor::Pointer)
+        .on_press(move |s: &mut App| s.navigate(Route::Playlist(open.clone())))
+        .child(el().size(w, w).child(cover_fill(s, &p.cover_art, w, 8.0, t)).mb(6.0))
+        .child(text(p.name.clone()).font(ty::BODY_STRONG).color(t.text).truncate().w(w))
+        .child(text(sub).font(ty::SMALL).color(t.text2).truncate().w(w))
+}
+
 /// An artist: a round picture (or initial) and the name.
 pub fn artist_tile(s: &App, a: &Artist, w: f32, t: &Theme) -> El {
     let id = a.id.clone();
