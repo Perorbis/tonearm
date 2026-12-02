@@ -205,6 +205,9 @@ pub struct SearchResult {
     /// Songs found by their lyrics on this computer, when that's on (not from the server).
     #[serde(skip)]
     pub lyric_hits: Vec<crate::lyric_index::LyricHit>,
+    /// Playlists whose name has every word searched for (the server's search has none).
+    #[serde(skip)]
+    pub playlists: Vec<Playlist>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]

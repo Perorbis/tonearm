@@ -427,7 +427,7 @@ pub fn search(s: &App, t: &Theme, w: f32) -> El {
     let Some(found) = &s.found else {
         return page.child(widgets::loading(t, tr("Searching…")));
     };
-    if found.songs.is_empty() && found.albums.is_empty() && found.artists.is_empty() && found.lyric_hits.is_empty() {
+    if found.songs.is_empty() && found.albums.is_empty() && found.artists.is_empty() && found.lyric_hits.is_empty() && found.playlists.is_empty() {
         return page.child(widgets::empty(t, tr("No results"), tr("Try another spelling, or fewer words.")));
     }
     if !found.artists.is_empty() {
@@ -437,6 +437,10 @@ pub fn search(s: &App, t: &Theme, w: f32) -> El {
     if !found.albums.is_empty() {
         let tiles = row().gap(TILE_GAP).px(PAGE_PAD).children(found.albums.iter().map(|a| album_tile(s, a, 168.0, t, None)));
         page = page.child(col().w_full().pb(30.0).child(el().px(PAGE_PAD).child(widgets::section_title(tr("Albums"), None, t))).child(el().key("found-albums").w_full().scroll_x().child(tiles)));
+    }
+    if !found.playlists.is_empty() {
+        let tiles = row().gap(TILE_GAP).px(PAGE_PAD).children(found.playlists.iter().map(|p| widgets::playlist_tile(s, p, 168.0, t)));
+        page = page.child(col().w_full().pb(30.0).child(el().px(PAGE_PAD).child(widgets::section_title(tr("Playlists"), None, t))).child(el().key("found-playlists").w_full().scroll_x().child(tiles)));
     }
     if !found.songs.is_empty() {
         let get = song_getter(|s: &App, i| s.found.as_ref().and_then(|f| f.songs.get(i)));

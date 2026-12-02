@@ -739,8 +739,10 @@ impl App {
         }
         let Some(client) = self.client.clone() else { return };
         let lyrics = self.lyric_search.searchable(self.settings.lyric_search);
+        let playlists = self.playlists.ready().cloned().unwrap_or_default();
         let search = move |q: &str| -> Result<crate::subsonic::SearchResult, String> {
             let mut found = client.search(q, 8, 18, 40).map_err(|e| e.to_string())?;
+            found.playlists = matching_playlists(&playlists, q);
             if let Some(index) = lyrics {
                 // Songs the server found by their title come first, and only there.
                 let skip: std::collections::HashSet<&str> = found.songs.iter().map(|s| s.id.as_str()).collect();
@@ -773,6 +775,15 @@ impl App {
             },
         );
     }
+}
+
+/// The playlists whose name has every word of `q`, in the order they're listed.
+pub fn matching_playlists(playlists: &[crate::subsonic::Playlist], q: &str) -> Vec<crate::subsonic::Playlist> {
+    let words: Vec<String> = q.split_whitespace().map(str::to_lowercase).collect();
+    if words.is_empty() {
+        return Vec::new();
+    }
+    playlists.iter().filter(|p| super::palette::matches(&p.name, &words)).take(24).cloned().collect()
 }
 
 /// The order songs show in under `sort`: indexes into `songs`. Ties keep the playlist's order;
@@ -826,5 +837,16 @@ mod sort_tests {
         assert_eq!(by(SongSort::Duration, true), [2, 0, 1]);
         // Ties keep the playlist's order.
         assert_eq!(by(SongSort::Plays, false), [1, 2, 0]);
+    }
+
+    #[test]
+    fn finds_playlists_by_name() {
+        let pl = |id: &str, name: &str| crate::subsonic::Playlist { id: id.into(), name: name.into(), ..Default::default() };
+        let all = [pl("1", "Road Trip 2026"), pl("2", "Morning Jazz"), pl("3", "Jazz for the road")];
+        let names = |q: &str| matching_playlists(&all, q).into_iter().map(|p| p.id).collect::<Vec<_>>();
+        assert_eq!(names("road"), ["1", "3"]);
+        assert_eq!(names("JAZZ road"), ["3"]);
+        assert_eq!(names("trip jazz"), Vec::<String>::new());
+        assert_eq!(names("  "), Vec::<String>::new());
     }
 }

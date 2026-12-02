@@ -66,7 +66,7 @@ Electron.
 - **Your library:** Home (continue listening, recently played and added, most played, favorites,
   discover), Albums (nine sorts, infinite scroll), Artists (with radio, top songs, similar
   artists and biography), Songs, Genres, Favorites and Playlists.
-- **Search** across artists, albums and songs as you type.
+- **Search** across artists, albums, playlists (by name) and songs as you type.
 - **Queue:** add to the front or end of the queue (from a song's hover buttons or menu), play a
   song from the button over its cover or number, remove, clear, shuffle (and back to the original order),
   repeat all and one. The queue and position sync with the server, so you can resume on another
