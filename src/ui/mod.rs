@@ -345,6 +345,20 @@ fn folder_rows(s: &App, n: &crate::app::sidebar::Node, depth: usize, t: &Theme, 
     lists
 }
 
+fn addon_icon(name: &str) -> &'static rune::Icon {
+    match name {
+        "download" => &icons::DOWNLOAD,
+        "playlist" => &icons::PLAYLIST,
+        "radio" => &icons::RADIO,
+        "search" => &icons::SEARCH,
+        "queue" => &icons::QUEUE,
+        "songs" => &icons::SONGS,
+        "album" => &icons::ALBUM,
+        "artist" => &icons::ARTIST,
+        _ => &icons::SERVER,
+    }
+}
+
 fn sidebar(s: &App, cx: &mut Cx<App>, t: &Theme, compact: bool, width: f32) -> El {
     let insets = cx.chrome_insets();
     let top = TOPBAR_H.max(insets.height);
@@ -357,6 +371,18 @@ fn sidebar(s: &App, cx: &mut Cx<App>, t: &Theme, compact: bool, width: f32) -> E
             nav_item(s, &format!("nav-{key}"), crate::app::sidebar::label(key), page_icon(key), crate::app::sidebar::route(key), t, compact)
                 .on_secondary_press(move |_: &mut App, pp: PointerPress, tx: &mut Tx| sidebar_menu(key, pp, tx)),
         );
+    }
+    let side_addons = s.sidebar_addons();
+    if !side_addons.is_empty() {
+        if !compact {
+            nav = nav.child(row().mt(18.0).mb(4.0).px(10.0).child(text(tr("ADD-ONS")).font(ty::CAPTION).color(t.text3)));
+        } else {
+            nav = nav.child(el().h(10.0));
+        }
+        for addon in &side_addons {
+            let id = addon.id().to_string();
+            nav = nav.child(nav_item(s, &format!("nav-addon-{id}"), &addon.manifest.name, addon_icon(&addon.manifest.icon), Route::Addon(id), t, compact));
+        }
     }
     let show_playlists = s.sidebar_shows(crate::app::sidebar::PLAYLISTS);
     let foot = row().w_full().py(12.0).gap(8.0).center_y().border_sides([1.0, 0.0, 0.0, 0.0], t.line);

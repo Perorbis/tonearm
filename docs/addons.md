@@ -52,7 +52,18 @@ another add-on's settings. In particular:
     { "key": "lossless", "label": "Prefer lossless", "kind": "switch" }
   ],
   "network": ["https://musicbrainz.org"],
-  "provides": ["search", "activity", "check"]
+  "provides": ["search", "activity", "check", "page"],
+  "sidebar": true,
+  "icon": "download",
+  "search_tabs": [
+    { "id": "songs", "label": "Songs" },
+    { "id": "albums", "label": "Albums" },
+    { "id": "artists", "label": "Artists" }
+  ],
+  "page_tabs": [
+    { "id": "queue", "label": "Queue" },
+    { "id": "playlists", "label": "Playlists" }
+  ]
 }
 ```
 
@@ -60,6 +71,12 @@ another add-on's settings. In particular:
 - `settings[].kind`: `text`, `url`, `secret` or `switch`. Only a `url` may be `network`.
 - `provides`: what Tonearm calls it for, below. Tonearm checks the manifest when installing and
   refuses one it can't honour (a newer `protocol`, an invalid origin, a duplicate key).
+- `sidebar` (optional): adds the add-on to Tonearm's sidebar (`icon`: `"download"`, `"server"`,
+  `"playlist"`, `"radio"`, `"queue"`, `"search"`, `"songs"`, `"album"`, `"artist"`).
+- `search_tabs` (optional): tabs shown under the add-on's heading on the search page, defaulting
+  to the first. Tonearm passes the active tab's `id` as `params.tab` to `search`.
+- `page_tabs` (optional): tabs shown on the add-on's own page when `provides` includes `page`.
+  Tonearm appends a *Settings* tab automatically.
 
 ## Calls
 
@@ -74,9 +91,11 @@ interface's language, for an add-on that speaks several.
 
 | Method | When | `params` | `result` |
 | --- | --- | --- | --- |
-| `search` | The user presses *Search &lt;name&gt;* on the search page | `query` | `SearchResults`: `sections` of `items`, and an optional `note` |
-| `action` | The user presses one of an item's buttons | `action` (its id), `item` (as the add-on gave it) | `ActionResult`: a `message` to show |
-| `activity` | Every five seconds while the add-on's page shows | none | `Activity`: `items` with a `state` (`waiting`, `working`, `done`, `failed`), and an optional `note` |
+| `search` | The user presses *Search &lt;name&gt;* (or switches search tab) on the search page | `query`, and `tab` when `search_tabs` is set | `SearchResults`: `sections` of `items`, and an optional `note` |
+| `action` | The user presses one of an item's buttons | `action` (its id), `item` (as the add-on gave it) | `ActionResult`: a `message` to show, and optional replacement `results` (shown with a *Back* button) |
+| `activity` | Every five seconds while the add-on's page shows (when `page` isn't provided) | none | `Activity`: `items` with a `state` (`waiting`, `working`, `done`, `failed`), and an optional `note` |
+| `page` | When one of the add-on's `page_tabs` is opened or refreshes | `tab` | `Page`: `note`, top-level `actions`, `forms`, `sections` of `items` (with optional `state`), and `refresh_secs` |
+| `submit` | When a form or top-level button on `page` is pressed | `form`, `action`, `values` | `ActionResult`: a `message` to show |
 | `check` | The user presses *Check* on the add-on's page | none | `CheckResult`: a `message` ("Connected as …") |
 
 An item has an `id`, a `kind` (`song`, `album`, `artist` or `other`), a `title`, an optional

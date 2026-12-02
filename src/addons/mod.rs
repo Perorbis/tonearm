@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::i18n::{tr, trf};
-pub use tonearm_addon::{Activity, Item, Manifest, SearchResults, SettingKind, provides};
+pub use tonearm_addon::{Activity, FieldKind, Form, Item, Manifest, Page, SearchResults, SettingKind, provides};
 
 /// The extension add-ons are shared with; `.wasm` works too.
 pub const EXTENSION: &str = "tonearm-addon";
@@ -104,6 +104,18 @@ fn check_manifest(m: &Manifest) -> Result<(), String> {
     for o in &m.network {
         if origin(o).is_none() {
             return Err(invalid(&format!("{o:?} in network isn't an http(s) origin")));
+        }
+    }
+    let mut tabs = std::collections::HashSet::new();
+    for t in &m.search_tabs {
+        if !valid_key(&t.id, 40) || !tabs.insert(t.id.as_str()) || t.label.trim().is_empty() || t.label.chars().count() > 30 {
+            return Err(invalid(&format!("search tab {:?} has no valid id or label", t.id)));
+        }
+    }
+    let mut ptabs = std::collections::HashSet::new();
+    for t in &m.page_tabs {
+        if !valid_key(&t.id, 40) || t.id == "_settings" || !ptabs.insert(t.id.as_str()) || t.label.trim().is_empty() || t.label.chars().count() > 30 {
+            return Err(invalid(&format!("page tab {:?} has no valid id or label", t.id)));
         }
     }
     Ok(())
@@ -328,6 +340,10 @@ mod tests {
         assert!(check_manifest(&Manifest { network: vec!["file:///etc".into()], ..good.clone() }).is_err());
         let net_text = Setting { key: "k".into(), label: "K".into(), kind: SettingKind::Text, network: true, ..Default::default() };
         assert!(check_manifest(&Manifest { settings: vec![net_text], ..good.clone() }).is_err());
+        let tab = tonearm_addon::SearchTab { id: "songs".into(), label: "Songs".into() };
+        assert!(check_manifest(&Manifest { search_tabs: vec![tab.clone()], ..good.clone() }).is_ok());
+        assert!(check_manifest(&Manifest { search_tabs: vec![tab.clone(), tab], ..good.clone() }).is_err());
+        assert!(check_manifest(&Manifest { search_tabs: vec![tonearm_addon::SearchTab { id: "Songs".into(), label: "Songs".into() }], ..good.clone() }).is_err());
         assert!(read(b"not wasm").is_err());
     }
 

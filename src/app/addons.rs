@@ -1,7 +1,7 @@
 //! Add-ons in the app: installing one (after the user has seen what it may do), its settings,
 //! and calling it: from the search page, from its buttons, and for its page's activity.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -9,11 +9,13 @@ use rune::{FileDialogOptions, TextEdit, Tx};
 use serde_json::Value;
 
 use super::{App, Load, Route};
-use crate::addons::{Activity, Addon, AddonSettings, Item, SearchResults, SettingKind, provides};
+use crate::addons::{Activity, Addon, AddonSettings, FieldKind, Item, Page, SearchResults, SettingKind, provides};
 use crate::i18n::{tr, trf};
 
 /// Seconds between looks at an add-on's activity while its page shows.
 const ACTIVITY_EVERY: f64 = 5.0;
+/// Tab id for Tonearm's built-in Settings tab on an add-on's page.
+pub const SETTINGS_TAB: &str = "_settings";
 
 /// An add-on read from a file, waiting for the user to say yes.
 pub struct Pending {
@@ -42,13 +44,29 @@ pub struct Addons {
     pub path: Option<TextEdit>,
     /// Settings being typed, by add-on and key.
     pub fields: HashMap<(String, String), TextEdit>,
-    /// Each add-on's search: the query it was for, and its answer.
-    pub searches: HashMap<String, (String, Load<SearchResults>)>,
+    /// Each add-on's search, by `(addon_id, tab_id)`: the query it was for, and its answer.
+    pub searches: HashMap<(String, String), (String, Load<SearchResults>)>,
+    /// Selected search tab per add-on, for a given query (resets to the first tab on a new query).
+    pub search_tabs: HashMap<String, (String, String)>,
+    /// Drill-down results shown inside `(addon_id, tab_id)` (for example, an artist's albums).
+    pub drill: HashMap<(String, String), (String, SearchResults)>,
     /// By add-on, item and action.
     pub acts: HashMap<(String, String, String), Act>,
     pub activity: HashMap<String, Load<Activity>>,
     activity_busy: HashSet<String>,
     activity_at: HashMap<String, f64>,
+    /// Active tab on each add-on's own page (`SETTINGS_TAB` or a tab id from `page_tabs`).
+    pub page_tabs: HashMap<String, String>,
+    /// Loaded page content per `(addon_id, tab_id)`.
+    pub pages: HashMap<(String, String), Load<Page>>,
+    page_busy: HashSet<(String, String)>,
+    page_at: HashMap<(String, String), f64>,
+    /// Typed form fields by `(addon_id, form_id, field_key)`.
+    pub form_text: HashMap<(String, String, String), TextEdit>,
+    /// Switch form fields by `(addon_id, form_id, field_key)`.
+    pub form_bool: HashMap<(String, String, String), bool>,
+    /// In-flight form/page submissions by `(addon_id, form_id, action_id)`.
+    pub submits: HashMap<(String, String, String), Act>,
     pub checks: HashMap<String, Load<String>>,
     /// A file is being dragged over the add-ons section.
     pub drop_hover: bool,
@@ -65,19 +83,37 @@ impl Addons {
             path: None,
             fields: HashMap::new(),
             searches: HashMap::new(),
+            search_tabs: HashMap::new(),
+            drill: HashMap::new(),
             acts: HashMap::new(),
             activity: HashMap::new(),
             activity_busy: HashSet::new(),
             activity_at: HashMap::new(),
+            page_tabs: HashMap::new(),
+            pages: HashMap::new(),
+            page_busy: HashSet::new(),
+            page_at: HashMap::new(),
+            form_text: HashMap::new(),
+            form_bool: HashMap::new(),
+            submits: HashMap::new(),
             checks: HashMap::new(),
             drop_hover: false,
         }
     }
 
     fn forget(&mut self, id: &str) {
-        self.searches.remove(id);
+        self.searches.retain(|k, _| k.0 != id);
+        self.search_tabs.remove(id);
+        self.drill.retain(|k, _| k.0 != id);
         self.activity.remove(id);
         self.activity_at.remove(id);
+        self.page_tabs.remove(id);
+        self.pages.retain(|k, _| k.0 != id);
+        self.page_busy.retain(|k| k.0 != id);
+        self.page_at.retain(|k, _| k.0 != id);
+        self.form_text.retain(|k, _| k.0 != id);
+        self.form_bool.retain(|k, _| k.0 != id);
+        self.submits.retain(|k, _| k.0 != id);
         self.checks.remove(id);
         self.acts.retain(|k, _| k.0 != id);
         self.fields.retain(|k, _| k.0 != id);
@@ -119,6 +155,11 @@ impl App {
     /// The add-ons that search, switched on, in order.
     pub fn searching_addons(&self) -> Vec<Arc<Addon>> {
         self.addons.list.iter().filter(|a| a.provides(provides::SEARCH) && self.addon_enabled(a.id())).cloned().collect()
+    }
+
+    /// Enabled add-ons that asked to appear in the sidebar.
+    pub fn sidebar_addons(&self) -> Vec<Arc<Addon>> {
+        self.addons.list.iter().filter(|a| a.manifest.sidebar && self.addon_enabled(a.id())).cloned().collect()
     }
 
     /// Shows the Open dialog for an add-on file.
@@ -186,6 +227,9 @@ impl App {
                     if s.addon_settings(&id).is_none() {
                         s.settings.addons.push(AddonSettings { id: id.clone(), ..Default::default() });
                         s.save_settings();
+                        if addon.provides(provides::PAGE) {
+                            s.addons.page_tabs.insert(id.clone(), SETTINGS_TAB.into());
+                        }
                     }
                     s.toast(trf("{name} is installed", &[("name", &addon.manifest.name)]));
                     s.navigate(Route::Addon(id));
@@ -243,6 +287,8 @@ impl App {
         self.addon_settings_mut(id).values.insert(key.into(), Value::Bool(on));
         self.save_settings();
         self.addons.checks.remove(id);
+        self.addons.pages.retain(|k, _| k.0 != id);
+        self.addons.page_at.retain(|k, _| k.0 != id);
     }
 
     /// The field for a setting, as typed so far (a text setting starts with its value).
@@ -273,6 +319,8 @@ impl App {
         }
         self.save_settings();
         self.addons.checks.remove(id);
+        self.addons.pages.retain(|k, _| k.0 != id);
+        self.addons.page_at.retain(|k, _| k.0 != id);
         if secrets.is_empty() {
             self.toast(trf("{name}'s settings are saved", &[("name", &addon.manifest.name)]));
             return;
@@ -335,16 +383,51 @@ impl App {
         );
     }
 
-    /// Searches an add-on for what's in the search field.
+    /// The active search tab for `addon` and the current query (defaults to the first tab).
+    pub fn addon_search_tab(&self, addon: &Addon) -> String {
+        let Some(first) = addon.manifest.search_tabs.first() else {
+            return String::new();
+        };
+        if let Some((asked, tab)) = self.addons.search_tabs.get(addon.id())
+            && *asked == self.search_query
+            && addon.manifest.search_tabs.iter().any(|t| t.id == *tab)
+        {
+            return tab.clone();
+        }
+        first.id.clone()
+    }
+
+    /// Switches an add-on's search tab and searches it if this query hasn't been searched on that tab yet.
+    pub fn set_addon_search_tab(&mut self, id: &str, tab: String) {
+        let q = self.search_query.clone();
+        if q.is_empty() {
+            return;
+        }
+        self.addons.search_tabs.insert(id.into(), (q.clone(), tab.clone()));
+        let key = (id.to_string(), tab);
+        if !self.addons.searches.get(&key).is_some_and(|(asked, _)| *asked == q) {
+            self.addon_search(id);
+        }
+    }
+
+    /// Leaves a drill-down view on an add-on's search tab.
+    pub fn addon_drill_back(&mut self, id: &str, tab: &str) {
+        self.addons.drill.remove(&(id.to_string(), tab.to_string()));
+    }
+
+    /// Searches an add-on for what's in the search field (on its active tab, if it has tabs).
     pub fn addon_search(&mut self, id: &str) {
         let q = self.search_query.clone();
         if q.is_empty() {
             return;
         }
-        self.addons.searches.insert(id.into(), (q.clone(), Load::Loading));
-        let key = id.to_string();
-        self.call_addon(id, "search", serde_json::json!({ "query": q }), move |s: &mut App, r| {
-            // A newer search of this add-on wins.
+        let tab = self.addon(id).map(|a| self.addon_search_tab(&a)).unwrap_or_default();
+        let key = (id.to_string(), tab.clone());
+        self.addons.drill.remove(&key);
+        self.addons.searches.insert(key.clone(), (q.clone(), Load::Loading));
+        let params = if tab.is_empty() { serde_json::json!({ "query": q }) } else { serde_json::json!({ "query": q, "tab": tab }) };
+        self.call_addon(id, "search", params, move |s: &mut App, r| {
+            // A newer search of this add-on tab wins.
             if !s.addons.searches.get(&key).is_some_and(|(asked, l)| *asked == q && matches!(l, Load::Loading)) {
                 return;
             }
@@ -361,6 +444,10 @@ impl App {
         }
         self.addons.acts.insert(k.clone(), Act::Busy);
         let name = self.addon(id).map(|a| a.manifest.name.clone()).unwrap_or_default();
+        let tab = self.addon(id).map(|a| self.addon_search_tab(&a)).unwrap_or_default();
+        let on_page = self.route == Route::Addon(id.to_string());
+        let page_tab = self.addon(id).filter(|a| a.provides(provides::PAGE)).map(|a| self.addon_page_tab(&a));
+        let q = self.search_query.clone();
         self.call_addon(id, "action", serde_json::json!({ "action": action, "item": item }), move |s: &mut App, r| {
             let done = r.and_then(|v| serde_json::from_value::<tonearm_addon::ActionResult>(v).map_err(|e| e.to_string()));
             match done {
@@ -368,14 +455,133 @@ impl App {
                     if !a.message.is_empty() {
                         s.toast(a.message);
                     }
-                    // What it's doing has changed: its page looks again at once.
-                    s.addons.activity_at.remove(&k.0);
-                    s.addons.acts.insert(k, Act::Done);
+                    if let Some(results) = a.results {
+                        s.addons.drill.insert((k.0.clone(), tab), (q, results));
+                        s.addons.acts.remove(&k);
+                    } else if on_page {
+                        s.addons.acts.remove(&k);
+                        s.addons.activity_at.remove(&k.0);
+                        if let Some(pt) = page_tab.filter(|pt| pt != SETTINGS_TAB) {
+                            s.addons.page_at.remove(&(k.0.clone(), pt.clone()));
+                            s.addon_page(&k.0, &pt);
+                        }
+                    } else {
+                        // What it's doing has changed: its page looks again at once.
+                        s.addons.activity_at.remove(&k.0);
+                        s.addons.acts.insert(k, Act::Done);
+                    }
                 }
                 Err(e) => {
                     s.toast(trf("{name}: {e}", &[("name", &name), ("e", &e)]));
                     s.addons.acts.insert(k, Act::Failed);
                 }
+            }
+        });
+    }
+
+    /// Active tab on `addon`'s own page (`SETTINGS_TAB` or a tab id from `manifest.page_tabs`).
+    pub fn addon_page_tab(&self, addon: &Addon) -> String {
+        if !addon.provides(provides::PAGE) {
+            return SETTINGS_TAB.into();
+        }
+        if let Some(tab) = self.addons.page_tabs.get(addon.id())
+            && (tab == SETTINGS_TAB || addon.manifest.page_tabs.iter().any(|t| t.id == *tab))
+        {
+            return tab.clone();
+        }
+        if !self.addon_enabled(addon.id()) {
+            return SETTINGS_TAB.into();
+        }
+        addon.manifest.page_tabs.first().map(|t| t.id.clone()).unwrap_or_default()
+    }
+
+    /// Switches tab on an add-on's own page and loads it.
+    pub fn set_addon_page_tab(&mut self, id: &str, tab: String) {
+        self.addons.page_tabs.insert(id.into(), tab.clone());
+        if tab != SETTINGS_TAB {
+            self.addons.page_at.remove(&(id.into(), tab.clone()));
+            self.addon_page(id, &tab);
+        }
+    }
+
+    /// Loads (or refreshes) one tab of an add-on's page.
+    pub fn addon_page(&mut self, id: &str, tab: &str) {
+        let key = (id.to_string(), tab.to_string());
+        if !self.addons.page_busy.insert(key.clone()) {
+            return;
+        }
+        self.addons.pages.entry(key.clone()).or_insert(Load::Loading);
+        self.call_addon(id, "page", serde_json::json!({ "tab": tab }), move |s: &mut App, r| {
+            s.addons.page_busy.remove(&key);
+            s.addons.page_at.insert(key.clone(), s.clock);
+            match r.and_then(|v| serde_json::from_value::<Page>(v).map_err(|e| e.to_string())) {
+                Ok(p) => {
+                    s.addons.pages.insert(key, Load::Ready(p));
+                }
+                Err(e) => {
+                    if !matches!(s.addons.pages.get(&key), Some(Load::Ready(_))) {
+                        s.addons.pages.insert(key, Load::Failed(e));
+                    }
+                }
+            }
+        });
+    }
+
+    /// A text, multiline or secret field on an add-on's page form.
+    pub fn addon_form_field(&mut self, id: &str, form: &str, key: &str, initial: &str, secret: bool) -> &mut TextEdit {
+        self.addons.form_text.entry((id.into(), form.into(), key.into())).or_insert_with(|| {
+            if secret { TextEdit::new(initial).secure() } else { TextEdit::new(initial) }
+        })
+    }
+
+    pub fn set_addon_form_bool(&mut self, id: &str, form: &str, key: &str, value: bool) {
+        self.addons.form_bool.insert((id.into(), form.into(), key.into()), value);
+    }
+
+    /// Submits a form or top-level page button (`form == ""`) to an add-on.
+    pub fn addon_submit(&mut self, id: &str, form: String, action: String) {
+        let k = (id.to_string(), form.clone(), action.clone());
+        if self.addons.submits.get(&k) == Some(&Act::Busy) {
+            return;
+        }
+        let page_tab = self.addon(id).map(|a| self.addon_page_tab(&a)).unwrap_or_default();
+        let mut values = BTreeMap::new();
+        if !form.is_empty()
+            && let Some(Load::Ready(p)) = self.addons.pages.get(&(id.to_string(), page_tab.clone()))
+            && let Some(f) = p.forms.iter().find(|f| f.id == form)
+        {
+            for field in &f.fields {
+                let fk = (id.to_string(), form.clone(), field.key.clone());
+                let v = match field.kind {
+                    FieldKind::Switch => Value::Bool(self.addons.form_bool.get(&fk).copied().unwrap_or_else(|| field.value.as_bool().unwrap_or(false))),
+                    FieldKind::Text | FieldKind::Multiline | FieldKind::Secret => {
+                        let s = self.addons.form_text.get(&fk).map(|e| e.text.as_str()).unwrap_or_else(|| field.value.as_str().unwrap_or(""));
+                        Value::String(s.to_string())
+                    }
+                };
+                values.insert(field.key.clone(), v);
+            }
+        }
+        self.addons.submits.insert(k.clone(), Act::Busy);
+        let name = self.addon(id).map(|a| a.manifest.name.clone()).unwrap_or_default();
+        self.call_addon(id, "submit", serde_json::json!({ "form": form, "action": action, "values": values }), move |s: &mut App, r| {
+            s.addons.submits.remove(&k);
+            let done = r.and_then(|v| serde_json::from_value::<tonearm_addon::ActionResult>(v).map_err(|e| e.to_string()));
+            match done {
+                Ok(a) => {
+                    if !a.message.is_empty() {
+                        s.toast(a.message);
+                    }
+                    if !k.1.is_empty() && !k.2.starts_with("test") {
+                        s.addons.form_text.retain(|fk, _| !(fk.0 == k.0 && fk.1 == k.1));
+                    }
+                    s.addons.activity_at.remove(&k.0);
+                    if page_tab != SETTINGS_TAB {
+                        s.addons.page_at.remove(&(k.0.clone(), page_tab.clone()));
+                        s.addon_page(&k.0, &page_tab);
+                    }
+                }
+                Err(e) => s.toast(trf("{name}: {e}", &[("name", &name), ("e", &e)])),
             }
         });
     }
@@ -413,18 +619,56 @@ impl App {
         });
     }
 
-    /// Opening an add-on's page: its activity, now.
+    /// Opening an add-on's page: its active tab or activity, now.
     pub(super) fn open_addon_page(&mut self, id: &str) {
         self.addons.activity_at.remove(id);
+        self.addons.page_at.retain(|k, _| k.0 != id);
     }
 
-    /// From `poll`: the activity of the add-on whose page shows, every few seconds. True when
-    /// that changed what shows (a look started, or answered at once).
+    /// From `poll`: refreshes the visible add-on page tab (when it asks to auto-refresh) or its
+    /// legacy activity list. True when that started a look.
     pub(super) fn addons_poll(&mut self, now: f64, tx: &mut Tx) -> bool {
         let Route::Addon(id) = &self.route else { return false };
         let id = id.clone();
         let Some(addon) = self.addon(&id) else { return false };
-        if !addon.provides(provides::ACTIVITY) || !self.addon_enabled(&id) || self.addons.activity_busy.contains(&id) {
+        if !self.addon_enabled(&id) {
+            return false;
+        }
+        if addon.provides(provides::PAGE) {
+            let tab = self.addon_page_tab(&addon);
+            if tab == SETTINGS_TAB {
+                return false;
+            }
+            let key = (id.clone(), tab.clone());
+            if self.addons.page_busy.contains(&key) {
+                return false;
+            }
+            match self.addons.pages.get(&key) {
+                None => {
+                    self.addon_page(&id, &tab);
+                    return true;
+                }
+                Some(Load::Ready(p)) if p.refresh_secs > 0 => {
+                    let due = self.addons.page_at.get(&key).map_or(now, |t| t + p.refresh_secs.max(3) as f64);
+                    if now >= due {
+                        self.addon_page(&id, &tab);
+                        return true;
+                    }
+                    tx.wake_at(due);
+                    return false;
+                }
+                Some(Load::Ready(_)) => {
+                    // Refresh once on re-opening the page (when `page_at` was cleared).
+                    if !self.addons.page_at.contains_key(&key) {
+                        self.addon_page(&id, &tab);
+                        return true;
+                    }
+                    return false;
+                }
+                _ => return false,
+            }
+        }
+        if !addon.provides(provides::ACTIVITY) || self.addons.activity_busy.contains(&id) {
             return false;
         }
         let due = self.addons.activity_at.get(&id).map_or(now, |t| t + ACTIVITY_EVERY);
