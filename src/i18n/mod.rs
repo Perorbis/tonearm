@@ -67,6 +67,15 @@ pub fn tr(s: &'static str) -> &'static str {
     map(i).get(s).copied().unwrap_or(s)
 }
 
+/// `s` in the language in use, when it matches one of Tonearm's known strings.
+pub fn tr_known(s: &str) -> &str {
+    let i = CURRENT.load(Ordering::Relaxed);
+    if i == 0 {
+        return s;
+    }
+    map(i).get(s).copied().unwrap_or(s)
+}
+
 /// `template` in the language in use, its `{name}`s filled in.
 pub fn trf(template: &'static str, values: &[(&str, &dyn std::fmt::Display)]) -> String {
     let mut out = tr(template).to_string();

@@ -8,8 +8,8 @@ use super::icons;
 use super::settings::{column_width, section, setting, switch};
 use super::theme::{PAGE_PAD, Theme, ty};
 use super::widgets;
-use crate::addons::{Addon, Item, Manifest, SettingKind, provides};
-use crate::app::addons::{Act, is_addon_file};
+use crate::addons::{Addon, FieldKind, Form, Item, Manifest, Page, SettingKind, provides};
+use crate::app::addons::{Act, SETTINGS_TAB, is_addon_file};
 use crate::app::{App, Load, Route};
 use crate::i18n::{tr, trf};
 
@@ -161,6 +161,33 @@ pub fn page(s: &App, id: &str, t: &Theme, w: f32) -> El {
         c = c.child(text(tr("Switched off: Tonearm doesn't call it.")).font(ty::SMALL_STRONG).color(t.text3).mt(8.0));
     }
 
+    let has_page = addon.provides(provides::PAGE);
+    let active_tab = s.addon_page_tab(&addon);
+    if has_page {
+        let mut tabs = row().gap(8.0).mt(18.0);
+        for pt in &m.page_tabs {
+            let selected = active_tab == pt.id;
+            let (aid, tid) = (id.to_string(), pt.id.clone());
+            tabs = tabs.child(
+                widgets::pill(&format!("addon-page-tab-{}", pt.id), crate::i18n::tr_known(&pt.label), None, selected, t)
+                    .on_press(move |s: &mut App| s.set_addon_page_tab(&aid, tid.clone())),
+            );
+        }
+        let aid = id.to_string();
+        tabs = tabs.child(
+            widgets::pill("addon-page-tab-settings", tr("Settings"), None, active_tab == SETTINGS_TAB, t)
+                .on_press(move |s: &mut App| s.set_addon_page_tab(&aid, SETTINGS_TAB.into())),
+        );
+        c = c.child(tabs);
+    }
+
+    if has_page && active_tab != SETTINGS_TAB {
+        if on {
+            c = c.child(page_tab_body(s, id, &active_tab, t, inner));
+        }
+        return row().w_full().px(PAGE_PAD).pb(48.0).child(c);
+    }
+
     if !m.settings.is_empty() || addon.provides(provides::CHECK) {
         c = c.child(section(tr("SETTINGS"), t));
         let st = s.addon_settings(id);
@@ -211,7 +238,7 @@ pub fn page(s: &App, id: &str, t: &Theme, w: f32) -> El {
         c = c.child(buttons);
     }
 
-    if addon.provides(provides::ACTIVITY) && on {
+    if !has_page && addon.provides(provides::ACTIVITY) && on {
         c = c.child(section(tr("ACTIVITY"), t));
         c = c.child(match s.addons.activity.get(id) {
             None | Some(Load::Idle) | Some(Load::Loading) => text(tr("Asking…")).font(ty::SMALL).color(t.text3).mt(8.0),
@@ -266,6 +293,156 @@ pub fn page(s: &App, id: &str, t: &Theme, w: f32) -> El {
     row().w_full().px(PAGE_PAD).pb(48.0).child(c)
 }
 
+fn state_badge(state: &str, t: &Theme) -> (&'static str, rune::Color) {
+    match state {
+        "done" => (tr("Done"), t.good),
+        "failed" => (tr("Failed"), t.danger),
+        "working" => (tr("Working"), t.accent),
+        _ => (tr("Waiting"), t.text3),
+    }
+}
+
+/// One interactive tab of an add-on's page (forms, top-level buttons, and sections of items).
+fn page_tab_body(s: &App, id: &str, tab: &str, t: &Theme, w: f32) -> El {
+    let key = (id.to_string(), tab.to_string());
+    match s.addons.pages.get(&key) {
+        None | Some(Load::Idle) | Some(Load::Loading) => text(tr("Asking…")).font(ty::SMALL).color(t.text3).mt(16.0),
+        Some(Load::Failed(e)) => {
+            let (aid, tid) = (id.to_string(), tab.to_string());
+            col()
+                .w_full()
+                .mt(16.0)
+                .gap(10.0)
+                .child(text(e.clone()).font(ty::SMALL).color(t.danger).wrap())
+                .child(row().child(widgets::pill("addon-page-retry", tr("Refresh"), Some(&icons::REFRESH), false, t).on_press(move |s: &mut App| s.addon_page(&aid, &tid))))
+        }
+        Some(Load::Ready(p)) => render_page(s, id, p, t, w),
+    }
+}
+
+fn render_page(s: &App, id: &str, p: &Page, t: &Theme, w: f32) -> El {
+    let mut c = col().w_full().mt(16.0).gap(16.0);
+    if !p.note.is_empty() || !p.actions.is_empty() {
+        let mut bar = row().w_full().gap(10.0).center_y().justify_between();
+        bar = bar.child(if p.note.is_empty() {
+            rune::el().grow(1.0)
+        } else {
+            text(p.note.clone()).font(ty::SMALL).color(t.text2).wrap().grow(1.0).min_w(0.0)
+        });
+        if !p.actions.is_empty() {
+            let mut btns = row().gap(8.0).center_y();
+            for act in &p.actions {
+                let busy = s.addons.submits.get(&(id.to_string(), String::new(), act.id.clone())) == Some(&Act::Busy);
+                let (aid, act_id) = (id.to_string(), act.id.clone());
+                let btn = widgets::pill(&format!("addon-page-act-{}", act.id), &act.label, None, act.primary, t)
+                    .on_press(move |s: &mut App| s.addon_submit(&aid, String::new(), act_id.clone()));
+                btns = btns.child(if busy { btn.opacity(0.55) } else { btn });
+            }
+            bar = bar.child(btns);
+        }
+        c = c.child(bar);
+    }
+    for form in &p.forms {
+        c = c.child(render_form(s, id, form, t));
+    }
+    for sec in &p.sections {
+        let mut sc = col().w_full();
+        if !sec.title.is_empty() {
+            sc = sc.child(text(sec.title.to_uppercase()).font(ty::CAPTION).color(t.text3).mt(4.0).mb(4.0));
+        }
+        for item in &sec.items {
+            sc = sc.child(item_row(s, id, item, t, w));
+        }
+        c = c.child(sc);
+    }
+    c
+}
+
+fn render_form(s: &App, id: &str, f: &Form, t: &Theme) -> El {
+    let mut box_el = col().key(format!("addon-form-{id}-{}", f.id)).w_full().padding(16.0).radius(12.0).fill(t.panel).border(1.0, t.line).gap(10.0);
+    if !f.title.is_empty() {
+        box_el = box_el.child(text(f.title.clone()).font(ty::HEADING).color(t.text));
+    }
+    if !f.description.is_empty() {
+        box_el = box_el.child(text(f.description.clone()).font(ty::SMALL).color(t.text2).wrap());
+    }
+    let primary_action = f.actions.iter().find(|a| a.primary).or_else(|| f.actions.first()).map(|a| a.id.clone());
+    for fld in &f.fields {
+        let fk = (id.to_string(), f.id.clone(), fld.key.clone());
+        let wkey = format!("addon-ff-{}-{}-{}", id, f.id, fld.key);
+        match fld.kind {
+            FieldKind::Switch => {
+                let value = s.addons.form_bool.get(&fk).copied().unwrap_or_else(|| fld.value.as_bool().unwrap_or(false));
+                let (aid, fid, key) = (id.to_string(), f.id.clone(), fld.key.clone());
+                let ctrl = switch(&wkey, value, t).on_press(move |s: &mut App| s.set_addon_form_bool(&aid, &fid, &key, !value));
+                box_el = box_el.child(setting(&fld.label, &fld.help, ctrl, t));
+            }
+            FieldKind::Multiline => {
+                let init = fld.value.as_str().unwrap_or("").to_string();
+                let edit = s.addons.form_text.get(&fk).cloned().unwrap_or_else(|| TextEdit::new(&init));
+                let (aid, fid, key) = (id.to_string(), f.id.clone(), fld.key.clone());
+                let init_cb = init.clone();
+                let mut field_col = col().w_full().gap(6.0).child(text(fld.label.clone()).font(ty::BODY_STRONG).color(t.text));
+                if !fld.help.is_empty() {
+                    field_col = field_col.child(text(fld.help.clone()).font(ty::SMALL).color(t.text3).wrap());
+                }
+                let input = rune::el()
+                    .w_full()
+                    .h(100.0)
+                    .px(10.0)
+                    .py(8.0)
+                    .radius(8.0)
+                    .fill(t.field)
+                    .border(1.0, t.line)
+                    .focus_within_ring(2.0, 0.0, t.accent)
+                    .child(
+                        rune::text_input(&edit, ty::BODY)
+                            .key(wkey)
+                            .on_edit(move |s: &mut App| s.addon_form_field(&aid, &fid, &key, &init_cb, false))
+                            .placeholder(fld.placeholder.clone(), t.text3)
+                            .color(t.text)
+                            .w_full()
+                            .h_full(),
+                    );
+                box_el = box_el.child(field_col.child(input));
+            }
+            FieldKind::Text | FieldKind::Secret => {
+                let secret = fld.kind == FieldKind::Secret;
+                let init = fld.value.as_str().unwrap_or("").to_string();
+                let edit = s.addons.form_text.get(&fk).cloned().unwrap_or_else(|| if secret { TextEdit::new(&init).secure() } else { TextEdit::new(&init) });
+                let (aid, fid, key) = (id.to_string(), f.id.clone(), fld.key.clone());
+                let (aid_sub, fid_sub, act_sub) = (id.to_string(), f.id.clone(), primary_action.clone());
+                let init_cb = init.clone();
+                let ctrl = field(
+                    &wkey,
+                    &edit,
+                    &fld.placeholder,
+                    t,
+                    move |s| s.addon_form_field(&aid, &fid, &key, &init_cb, secret),
+                    move |s| {
+                        if let Some(act) = &act_sub {
+                            s.addon_submit(&aid_sub, fid_sub.clone(), act.clone());
+                        }
+                    },
+                );
+                box_el = box_el.child(setting(&fld.label, &fld.help, ctrl, t));
+            }
+        }
+    }
+    if !f.actions.is_empty() {
+        let mut btns = row().gap(8.0).mt(4.0).center_y();
+        for act in &f.actions {
+            let busy = s.addons.submits.get(&(id.to_string(), f.id.clone(), act.id.clone())) == Some(&Act::Busy);
+            let (aid, fid, act_id) = (id.to_string(), f.id.clone(), act.id.clone());
+            let btn = widgets::pill(&format!("addon-form-act-{}-{}", f.id, act.id), &act.label, None, act.primary, t)
+                .on_press(move |s: &mut App| s.addon_submit(&aid, fid.clone(), act_id.clone()));
+            btns = btns.child(if busy { btn.opacity(0.55) } else { btn });
+        }
+        box_el = box_el.child(btns);
+    }
+    box_el
+}
+
 /// The add-ons' sections on the search page: a button to ask each one, then what it found.
 pub fn search_sections(s: &App, t: &Theme, w: f32) -> Option<El> {
     let addons = s.searching_addons();
@@ -283,7 +460,10 @@ fn search_section(s: &App, addon: &Addon, t: &Theme, w: f32) -> El {
     let id = addon.id().to_string();
     let name = &addon.manifest.name;
     let q = &s.search_query;
-    let current = s.addons.searches.get(&id).filter(|(asked, _)| asked == q).map(|(_, l)| l);
+    let tab = s.addon_search_tab(addon);
+    let key = (id.clone(), tab.clone());
+    let current = s.addons.searches.get(&key).filter(|(asked, _)| asked == q).map(|(_, l)| l);
+    let drill = s.addons.drill.get(&key).filter(|(asked, _)| asked == q).map(|(_, r)| r);
     let ask = {
         let id = id.clone();
         let label = if current.is_some() { tr("Search Again").to_string() } else { trf("Search {name}", &[("name", name)]) };
@@ -294,23 +474,49 @@ fn search_section(s: &App, addon: &Addon, t: &Theme, w: f32) -> El {
         widgets::link(&format!("addon-page-{id}"), tr("Open"), t).on_press(move |s: &mut App| s.navigate(Route::Addon(id.clone())))
     };
     let mut c = col().w_full().key(format!("addon-results-{id}")).child(widgets::section_title(name, Some(row().gap(14.0).center_y().child(open).child(ask)), t));
-    match current {
-        None => c = c.child(text(trf("Not in your library? {name} may find “{q}”.", &[("name", name), ("q", q)])).font(ty::SMALL).color(t.text3)),
-        Some(Load::Idle) | Some(Load::Loading) => c = c.child(text(trf("Asking {name}…", &[("name", name)])).font(ty::SMALL).color(t.text3).looping(rune::LoopSpec::opacity(1.4, 0.0, 0.35, 1.0))),
-        Some(Load::Failed(e)) => c = c.child(text(e.clone()).font(ty::SMALL).color(t.danger).wrap()),
-        Some(Load::Ready(found)) => {
-            if !found.note.is_empty() {
-                c = c.child(text(found.note.clone()).font(ty::SMALL).color(t.text3).wrap().mb(8.0));
-            }
-            if found.sections.iter().all(|sec| sec.items.is_empty()) {
-                c = c.child(text(trf("{name} found nothing for “{q}”.", &[("name", name), ("q", q)])).font(ty::SMALL).color(t.text3));
-            }
-            for sec in found.sections.iter().filter(|sec| !sec.items.is_empty()) {
-                c = c.child(text(sec.title.to_uppercase()).font(ty::CAPTION).color(t.text3).mt(10.0).mb(4.0));
-                for item in &sec.items {
-                    c = c.child(item_row(s, &id, item, t, w));
-                }
-            }
+    if !addon.manifest.search_tabs.is_empty() {
+        let mut tabs = row().gap(8.0).mb(10.0);
+        for st in &addon.manifest.search_tabs {
+            let selected = st.id == tab;
+            let (aid, tid) = (id.clone(), st.id.clone());
+            let label = crate::i18n::tr_known(&st.label);
+            tabs = tabs.child(
+                widgets::pill(&format!("addon-tab-{id}-{}", st.id), label, None, selected, t)
+                    .on_press(move |s: &mut App| s.set_addon_search_tab(&aid, tid.clone())),
+            );
+        }
+        c = c.child(tabs);
+    }
+    if let Some(found) = drill {
+        let (aid, tid) = (id.clone(), tab.clone());
+        c = c.child(
+            row()
+                .mb(10.0)
+                .child(widgets::pill(&format!("addon-back-{id}"), tr("Back"), Some(&icons::BACK), false, t).on_press(move |s: &mut App| s.addon_drill_back(&aid, &tid))),
+        );
+        c = render_results(c, s, &id, name, q, found, t, w);
+    } else {
+        match current {
+            None => c = c.child(text(trf("Not in your library? {name} may find “{q}”.", &[("name", name), ("q", q)])).font(ty::SMALL).color(t.text3)),
+            Some(Load::Idle) | Some(Load::Loading) => c = c.child(text(trf("Asking {name}…", &[("name", name)])).font(ty::SMALL).color(t.text3).looping(rune::LoopSpec::opacity(1.4, 0.0, 0.35, 1.0))),
+            Some(Load::Failed(e)) => c = c.child(text(e.clone()).font(ty::SMALL).color(t.danger).wrap()),
+            Some(Load::Ready(found)) => c = render_results(c, s, &id, name, q, found, t, w),
+        }
+    }
+    c
+}
+
+fn render_results(mut c: El, s: &App, id: &str, name: &str, q: &str, found: &crate::addons::SearchResults, t: &Theme, w: f32) -> El {
+    if !found.note.is_empty() {
+        c = c.child(text(found.note.clone()).font(ty::SMALL).color(t.text3).wrap().mb(8.0));
+    }
+    if found.sections.iter().all(|sec| sec.items.is_empty()) {
+        c = c.child(text(trf("{name} found nothing for “{q}”.", &[("name", &name), ("q", &q)])).font(ty::SMALL).color(t.text3));
+    }
+    for sec in found.sections.iter().filter(|sec| !sec.items.is_empty()) {
+        c = c.child(text(sec.title.to_uppercase()).font(ty::CAPTION).color(t.text3).mt(10.0).mb(4.0));
+        for item in &sec.items {
+            c = c.child(item_row(s, id, item, t, w));
         }
     }
     c
@@ -328,6 +534,10 @@ fn item_row(s: &App, addon: &str, item: &Item, t: &Theme, w: f32) -> El {
     if let Some(d) = item.duration {
         r = r.child(text(format!("{}:{:02}", d / 60, d % 60)).font(ty::NUM).color(t.text3));
     }
+    if !item.state.is_empty() {
+        let (label, color) = state_badge(&item.state, t);
+        r = r.child(text(label).font(ty::SMALL_STRONG).color(color));
+    }
     for action in &item.actions {
         let k = (addon.to_string(), item.id.clone(), action.id.clone());
         let state = s.addons.acts.get(&k);
@@ -337,7 +547,8 @@ fn item_row(s: &App, addon: &str, item: &Item, t: &Theme, w: f32) -> El {
             Some(Act::Done) => widgets::pill(&key, &action.label, Some(&icons::CHECK), false, t),
             _ => {
                 let (a, it, act) = (addon.to_string(), item.clone(), action.id.clone());
-                widgets::pill(&key, &action.label, if action.primary { Some(&icons::DOWNLOAD) } else { None }, action.primary && state.is_none(), t).on_press(move |s: &mut App| s.addon_action(&a, it.clone(), act.clone()))
+                let ic = if action.primary && matches!(item.kind.as_str(), "song" | "album") { Some(&icons::DOWNLOAD) } else { None };
+                widgets::pill(&key, &action.label, ic, action.primary && state.is_none(), t).on_press(move |s: &mut App| s.addon_action(&a, it.clone(), act.clone()))
             }
         };
         r = r.child(b);

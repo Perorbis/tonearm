@@ -41,6 +41,8 @@ pub mod provides {
     pub const ACTIVITY: &str = "activity";
     /// Checks its settings (that the address answers, that the token works).
     pub const CHECK: &str = "check";
+    /// Renders interactive tabs (lists, actions, forms) on its own page.
+    pub const PAGE: &str = "page";
 }
 
 /// Who an add-on is and what it may do, read before any of its code runs.
@@ -65,6 +67,27 @@ pub struct Manifest {
     /// See [`provides`].
     #[serde(default)]
     pub provides: Vec<String>,
+    /// Optional search tabs (for example, Songs, Albums, Artists); the first is selected by default.
+    #[serde(default)]
+    pub search_tabs: Vec<SearchTab>,
+    /// Show this add-on in Tonearm's sidebar for quick access to its page.
+    #[serde(default)]
+    pub sidebar: bool,
+    /// Optional sidebar icon name ("download", "server", "playlist", "radio", "queue", …).
+    #[serde(default)]
+    pub icon: String,
+    /// Tabs on the add-on's page when `provides` includes `page` (Tonearm appends Settings).
+    #[serde(default)]
+    pub page_tabs: Vec<SearchTab>,
+}
+
+/// One tab on the search page, for add-ons that search by kind (Songs, Albums, Artists).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct SearchTab {
+    /// Lower-case key handed back in `search`'s `params.tab`.
+    pub id: String,
+    /// Shown on the tab.
+    pub label: String,
 }
 
 /// A setting the user fills in, on the add-on's page.
@@ -154,6 +177,9 @@ pub struct Item {
     /// Seconds.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub duration: Option<u32>,
+    /// Optional status badge: `waiting`, `working`, `done` or `failed`.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub state: String,
     #[serde(default)]
     pub actions: Vec<Action>,
     /// The add-on's own, handed back with an action on this item.
@@ -183,6 +209,9 @@ pub struct ActionResult {
     /// Shown briefly ("Added to the queue").
     #[serde(default)]
     pub message: String,
+    /// Optional replacement results (for example, drilling into an artist's albums).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub results: Option<SearchResults>,
 }
 
 /// `activity`'s answer: newest first.
@@ -212,6 +241,76 @@ pub struct CheckResult {
     /// "Signed in as alex".
     #[serde(default)]
     pub message: String,
+}
+
+/// `page`'s answer: one tab of the add-on's own page.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Page {
+    /// A quiet summary line at the top.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub note: String,
+    /// Top-level buttons (submitted via `submit` with `form = ""`).
+    #[serde(default)]
+    pub actions: Vec<Action>,
+    /// Forms the user can fill in and submit.
+    #[serde(default)]
+    pub forms: Vec<Form>,
+    /// Sections of items (reusing [`Section`] and [`Item`]).
+    #[serde(default)]
+    pub sections: Vec<Section>,
+    /// Auto-refresh interval in seconds while this tab is visible (0 = manual/on-action only).
+    #[serde(default)]
+    pub refresh_secs: u32,
+}
+
+/// A form on an add-on's page.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Form {
+    pub id: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub title: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub description: String,
+    #[serde(default)]
+    pub fields: Vec<FormField>,
+    #[serde(default)]
+    pub actions: Vec<Action>,
+}
+
+/// One field in a [`Form`].
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct FormField {
+    pub key: String,
+    pub label: String,
+    #[serde(default)]
+    pub kind: FieldKind,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub placeholder: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub help: String,
+    /// Initial value (string, or bool for `switch`).
+    #[serde(default, skip_serializing_if = "Value::is_null")]
+    pub value: Value,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FieldKind {
+    #[default]
+    Text,
+    Multiline,
+    Secret,
+    Switch,
+}
+
+/// `submit`'s parameters.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct SubmitCall {
+    #[serde(default)]
+    pub form: String,
+    pub action: String,
+    #[serde(default)]
+    pub values: BTreeMap<String, Value>,
 }
 
 /// A request the add-on asks the app to make.
@@ -280,6 +379,15 @@ impl Context {
         let body = serde_json::to_string(body).map_err(|e| e.to_string())?;
         self.json("POST", url, headers, Some(body))
     }
+    /// PUTs `body` as JSON to `url` and reads the JSON answer.
+    pub fn put_json<T: serde::de::DeserializeOwned>(&self, url: &str, headers: &[(&str, &str)], body: &impl Serialize) -> Result<T, String> {
+        let body = serde_json::to_string(body).map_err(|e| e.to_string())?;
+        self.json("PUT", url, headers, Some(body))
+    }
+    /// DELETEs `url` and reads the JSON answer.
+    pub fn delete_json<T: serde::de::DeserializeOwned>(&self, url: &str, headers: &[(&str, &str)]) -> Result<T, String> {
+        self.json("DELETE", url, headers, None)
+    }
     fn json<T: serde::de::DeserializeOwned>(&self, method: &str, url: &str, headers: &[(&str, &str)], body: Option<String>) -> Result<T, String> {
         let mut h: Vec<(String, String)> = headers.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
         h.push(("accept".into(), "application/json".into()));
@@ -326,6 +434,11 @@ pub trait Addon {
         let _ = (cx, query);
         Err("not supported".into())
     }
+    /// Search within one of the manifest's `search_tabs` (empty when none). Defaults to [`Addon::search`].
+    fn search_tab(&self, cx: &Context, query: &str, tab: &str) -> Result<SearchResults, String> {
+        let _ = tab;
+        self.search(cx, query)
+    }
     fn action(&self, cx: &Context, action: &str, item: &Item) -> Result<ActionResult, String> {
         let _ = (cx, action, item);
         Err("not supported".into())
@@ -336,6 +449,14 @@ pub trait Addon {
     }
     fn check(&self, cx: &Context) -> Result<CheckResult, String> {
         let _ = cx;
+        Err("not supported".into())
+    }
+    fn page(&self, cx: &Context, tab: &str) -> Result<Page, String> {
+        let _ = (cx, tab);
+        Err("not supported".into())
+    }
+    fn submit(&self, cx: &Context, form: &str, action: &str, values: &BTreeMap<String, Value>) -> Result<ActionResult, String> {
+        let _ = (cx, form, action, values);
         Err("not supported".into())
     }
 }
@@ -350,7 +471,8 @@ pub fn handle<A: Addon>(addon: &A, input: &[u8]) -> Vec<u8> {
             let result = match call.method.as_str() {
                 "search" => {
                     let query = call.params.get("query").and_then(Value::as_str).unwrap_or("");
-                    addon.search(&cx, query).and_then(to_value)
+                    let tab = call.params.get("tab").and_then(Value::as_str).unwrap_or("");
+                    addon.search_tab(&cx, query, tab).and_then(to_value)
                 }
                 "action" => match serde_json::from_value::<ActionCall>(call.params) {
                     Ok(a) => addon.action(&cx, &a.action, &a.item).and_then(to_value),
@@ -358,6 +480,14 @@ pub fn handle<A: Addon>(addon: &A, input: &[u8]) -> Vec<u8> {
                 },
                 "activity" => addon.activity(&cx).and_then(to_value),
                 "check" => addon.check(&cx).and_then(to_value),
+                "page" => {
+                    let tab = call.params.get("tab").and_then(Value::as_str).unwrap_or("");
+                    addon.page(&cx, tab).and_then(to_value)
+                }
+                "submit" => match serde_json::from_value::<SubmitCall>(call.params) {
+                    Ok(s) => addon.submit(&cx, &s.form, &s.action, &s.values).and_then(to_value),
+                    Err(e) => Err(format!("unreadable submit: {e}")),
+                },
                 other => Err(format!("unknown method {other}")),
             };
             match result {
@@ -511,5 +641,53 @@ mod tests {
         assert_eq!(status_error(&r), "the server answered 401: Invalid token");
         let r = HttpResponse { status: 502, headers: vec![], body: String::new() };
         assert_eq!(status_error(&r), "the server answered 502");
+    }
+
+    #[test]
+    fn search_tabs_and_drill_results() {
+        struct Tabbed;
+        impl Addon for Tabbed {
+            fn search_tab(&self, _cx: &Context, query: &str, tab: &str) -> Result<SearchResults, String> {
+                Ok(SearchResults { sections: vec![Section { title: format!("{tab}:{query}"), items: vec![] }], note: String::new() })
+            }
+            fn action(&self, _cx: &Context, _action: &str, item: &Item) -> Result<ActionResult, String> {
+                Ok(ActionResult {
+                    message: String::new(),
+                    results: Some(SearchResults { sections: vec![Section { title: item.title.clone(), items: vec![] }], note: String::new() }),
+                })
+            }
+        }
+        let call = serde_json::json!({"method": "search", "params": {"query": "x", "tab": "albums"}});
+        let reply: Reply = serde_json::from_slice(&handle(&Tabbed, call.to_string().as_bytes())).unwrap();
+        let found: SearchResults = serde_json::from_value(reply.result.unwrap()).unwrap();
+        assert_eq!(found.sections[0].title, "albums:x");
+
+        let call = serde_json::json!({"method": "action", "params": {"action": "open", "item": {"id": "1", "title": "Artist"}}});
+        let reply: Reply = serde_json::from_slice(&handle(&Tabbed, call.to_string().as_bytes())).unwrap();
+        let act: ActionResult = serde_json::from_value(reply.result.unwrap()).unwrap();
+        assert_eq!(act.results.unwrap().sections[0].title, "Artist");
+    }
+
+    #[test]
+    fn page_and_submit() {
+        struct Paged;
+        impl Addon for Paged {
+            fn page(&self, _cx: &Context, tab: &str) -> Result<Page, String> {
+                Ok(Page { note: format!("tab:{tab}"), refresh_secs: 5, ..Default::default() })
+            }
+            fn submit(&self, _cx: &Context, form: &str, action: &str, values: &BTreeMap<String, Value>) -> Result<ActionResult, String> {
+                let v = values.get("u").and_then(Value::as_str).unwrap_or("");
+                Ok(ActionResult { message: format!("{form}:{action}:{v}"), results: None })
+            }
+        }
+        let call = serde_json::json!({"method": "page", "params": {"tab": "queue"}});
+        let reply: Reply = serde_json::from_slice(&handle(&Paged, call.to_string().as_bytes())).unwrap();
+        let page: Page = serde_json::from_value(reply.result.unwrap()).unwrap();
+        assert_eq!((page.note.as_str(), page.refresh_secs), ("tab:queue", 5));
+
+        let call = serde_json::json!({"method": "submit", "params": {"form": "add", "action": "save", "values": {"u": "https://x"}}});
+        let reply: Reply = serde_json::from_slice(&handle(&Paged, call.to_string().as_bytes())).unwrap();
+        let act: ActionResult = serde_json::from_value(reply.result.unwrap()).unwrap();
+        assert_eq!(act.message, "add:save:https://x");
     }
 }
