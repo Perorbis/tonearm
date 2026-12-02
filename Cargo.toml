@@ -36,6 +36,9 @@ ed25519-dalek = "3.0.0"
 x25519-dalek = "3.0.0"
 num-bigint = "0.5.1"
 plist = "1.10.4"
+# Add-ons: sandboxed WebAssembly (src/addons), and the protocol they speak (addon-sdk).
+wasmi = { version = "1.1.0", default-features = false, features = ["std"] }
+tonearm-addon = { path = "addon-sdk" }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 windows = { version = "0.62", features = [
@@ -62,8 +65,14 @@ block2 = "0.6"
 winresource = "0.1"
 
 [target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]
+# The Open dialog for installing an add-on (Linux development builds take a path instead).
+rune = { git = "https://github.com/anomalyco/rune", rev = "a7e2f2ff04e9ba06219c44a9b11044c0186ac670", default-features = false, features = ["native-file-dialog"] }
 keyring = { version = "3", features = ["apple-native", "windows-native"] }
 souvlaki = { version = "0.8", default-features = false }
+
+[dev-dependencies]
+# Hand-written add-ons for the runtime's tests.
+wat = "1.263"
 
 [patch.crates-io]
 winit = { git = "https://github.com/anomalyco/rune", rev = "a7e2f2ff04e9ba06219c44a9b11044c0186ac670" }

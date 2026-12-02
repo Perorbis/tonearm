@@ -312,6 +312,8 @@ pub struct Settings {
     pub lrclib: bool,
     /// Tonearm Sync: statistics from all your computers in one place.
     pub stats_sync: SyncSettings,
+    /// Each add-on's settings (`src/addons`).
+    pub addons: Vec<crate::addons::AddonSettings>,
     /// Where no keychain exists (Linux development builds).
     pub token: Option<String>,
     pub salt: Option<String>,
@@ -394,6 +396,7 @@ impl Default for Settings {
             playlist_folders: HashMap::new(),
             lrclib: false,
             stats_sync: SyncSettings::default(),
+            addons: Vec::new(),
             token: None,
             salt: None,
         }

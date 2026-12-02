@@ -21,6 +21,7 @@ pub mod sidebar;
 pub mod integrations;
 pub mod wave;
 pub mod updates;
+pub mod addons;
 #[cfg(test)]
 mod tests;
 
@@ -123,6 +124,8 @@ pub enum Route {
     Equalizer,
     Stats,
     History,
+    /// An add-on's page, by its id.
+    Addon(String),
 }
 
 impl Route {
@@ -132,6 +135,7 @@ impl Route {
             Route::Artist(id) => format!("artist-{id}"),
             Route::Playlist(id) => format!("playlist-{id}"),
             Route::Genre(g) => format!("genre-{g}"),
+            Route::Addon(id) => format!("addon-{id}"),
             other => format!("{other:?}").to_lowercase(),
         }
     }
@@ -383,6 +387,8 @@ pub struct App {
     config_dir: std::path::PathBuf,
     /// New versions: looking, downloading, and the one waiting for the quit.
     pub updates: updates::Updates,
+    /// Add-ons: installed, being installed, and what they answered.
+    pub addons: addons::Addons,
 }
 
 impl App {
@@ -532,6 +538,7 @@ impl App {
             settings_changed: std::cell::Cell::new(false),
             config_dir: dirs.config.clone(),
             updates: updates::Updates::new(),
+            addons: addons::Addons::new(crate::addons::dir(&dirs.data)),
         };
         app.art.set_budget_mb(app.settings.art_memory_mb);
         app.engine.set_memory(app.settings.stream_memory);
@@ -649,6 +656,7 @@ pub fn setup(s: &mut App, waker: Waker) {
     let _ = s.bus.waker.set(waker.clone());
     s.art.set_waker(waker.clone());
     s.search_results.set_waker(waker);
+    s.load_addons();
     if s.screen == Screen::Connecting {
         s.connect_saved();
     }
@@ -762,6 +770,7 @@ pub fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
     s.updates_poll(now, tx);
     s.stats_sync_poll(now, tx);
     s.cloud_poll(now, tx);
+    changed |= s.addons_poll(now, tx);
     if !s.media_ready {
         s.media_ready = true;
         s.start_media(None);

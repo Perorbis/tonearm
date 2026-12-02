@@ -43,7 +43,7 @@ pub fn switch(key: &str, on: bool, t: &Theme) -> El {
         .child(el().size(18.0, 18.0).radius(9.0).fill(Color::WHITE).shadow(1.0, 3.0, Color::BLACK.alpha(0.25)).absolute(if on { 18.0 } else { 2.0 }, 2.0))
 }
 
-fn setting(title: &str, detail: &str, control: El, t: &Theme) -> El {
+pub(super) fn setting(title: &str, detail: &str, control: El, t: &Theme) -> El {
     row()
         .w_full()
         .py(14.0)
@@ -95,7 +95,7 @@ fn lyric_search_detail(s: &App) -> String {
     }
 }
 
-fn section(title: &str, t: &Theme) -> El {
+pub(super) fn section(title: &str, t: &Theme) -> El {
     text(title.to_string()).font(ty::CAPTION).color(t.text3).mt(28.0).mb(4.0)
 }
 
@@ -408,6 +408,7 @@ pub fn view(s: &App, t: &Theme, w: f32) -> El {
 
     c = c.child(integrations_section(s, t));
     c = c.child(sync_section(s, t));
+    c = c.child(super::addons::settings_section(s, t));
 
     c = c.child(section(tr("DOWNLOADS"), t));
     let oq = s.settings.offline_quality;

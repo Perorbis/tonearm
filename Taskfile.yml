@@ -17,6 +17,7 @@ tasks:
     desc: The tests (live ones run when their servers are named, see AGENTS.md)
     cmds:
       - cargo test {{.CLI_ARGS}}
+      - cargo test --manifest-path addon-sdk/Cargo.toml
 
   lint:
     desc: The bundled license notices match the dependencies
