@@ -1,0 +1,11 @@
+[package]
+name = "tonearm-addon"
+version = "1.0.0"
+edition = "2024"
+# Unlike the app (GPL-3.0), so add-ons can be under any license.
+license = "MIT OR Apache-2.0"
+description = "Write Tonearm add-ons: the add-on protocol's types and, built for wasm32, the glue to the app"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

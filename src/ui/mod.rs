@@ -1,5 +1,6 @@
 //! The window: sidebar, page, queue and player, or the sign-in card.
 
+pub mod addons;
 pub mod cast;
 pub mod detail;
 pub mod downloads;
@@ -491,6 +492,7 @@ fn page(s: &App, t: &Theme, w: f32) -> El {
         Route::Equalizer => equalizer::view(s, t, w),
         Route::Stats => stats::view(s, t, w),
         Route::History => history::view(s, t, w),
+        Route::Addon(id) => addons::page(s, id, t, w),
     }
 }
 

@@ -427,8 +427,10 @@ pub fn search(s: &App, t: &Theme, w: f32) -> El {
     let Some(found) = &s.found else {
         return page.child(widgets::loading(t, tr("Searching…")));
     };
+    let addons = super::addons::search_sections(s, t, w);
     if found.songs.is_empty() && found.albums.is_empty() && found.artists.is_empty() && found.lyric_hits.is_empty() && found.playlists.is_empty() {
-        return page.child(widgets::empty(t, tr("No results"), tr("Try another spelling, or fewer words.")));
+        let none = if addons.is_some() { widgets::empty(t, tr("Not in your library"), tr("Try another spelling, or ask an add-on below.")) } else { widgets::empty(t, tr("No results"), tr("Try another spelling, or fewer words.")) };
+        return page.child(none).children(addons);
     }
     if !found.artists.is_empty() {
         let tiles = row().gap(TILE_GAP).px(PAGE_PAD).children(found.artists.iter().map(|a| artist_tile(s, a, 128.0, t)));
@@ -461,5 +463,5 @@ pub fn search(s: &App, t: &Theme, w: f32) -> El {
                 .child(song_list("found-lyrics", ListRef::SearchLyrics, found.lyric_hits.len(), inner, t, get, true, None)),
         );
     }
-    page
+    page.children(addons)
 }

@@ -49,6 +49,11 @@ pub fn set_language(code: &str) {
     CURRENT.store(i, Ordering::Relaxed);
 }
 
+/// The code of the language in use ("en", "de", …), for add-ons that speak several.
+pub fn language() -> &'static str {
+    LANGUAGES[CURRENT.load(Ordering::Relaxed)].0
+}
+
 fn map(i: usize) -> &'static HashMap<&'static str, &'static str> {
     MAPS[i].get_or_init(|| LANGUAGES[i].2.iter().copied().collect())
 }

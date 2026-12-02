@@ -285,6 +285,7 @@ impl App {
             Route::History => self.load_history(),
             Route::Settings => self.load_recaps(),
             Route::Search | Route::Licenses | Route::Downloads => {}
+            Route::Addon(id) => self.open_addon_page(&id),
             Route::Equalizer => self.ensure_eq_browser(),
         }
     }
@@ -533,6 +534,7 @@ impl App {
                 self.load_device_stats();
             }
             Route::Search | Route::Settings | Route::Licenses | Route::Downloads | Route::Equalizer => {}
+            Route::Addon(id) => self.open_addon_page(&id),
         }
         self.load_playlists();
     }

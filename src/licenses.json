@@ -863,6 +863,12 @@
     "url": "https://github.com/ebkalderon/renderdoc-rs"
    },
    {
+    "name": "rfd",
+    "version": "0.17.2",
+    "notice": "Copyright (c) 2022 Bartłomiej Maryńczak",
+    "url": "https://github.com/PolyMeilex/rfd"
+   },
+   {
     "name": "rtrb",
     "version": "0.3.6",
     "notice": "Copyright (c) Stjepan Glavina, Matthias Geier",
@@ -1091,6 +1097,12 @@
     "url": "https://github.com/time-rs/time"
    },
    {
+    "name": "tonearm-addon",
+    "version": "1.0.0",
+    "notice": "Copyright (c) 2026 Perorbis GmbH and the contributors",
+    "url": ""
+   },
+   {
     "name": "tracing",
     "version": "0.1.44",
     "notice": "Copyright (c) 2019 Tokio Contributors",
@@ -1173,6 +1185,30 @@
     "version": "1.29.2",
     "notice": "Copyright (c) 2014 The Rust Project Developers\nCopyright (c) 2018 Ashley Mannix, Christopher Armstrong, Dylan DPC, Hunar Roop Kahlon",
     "url": "https://github.com/uuid-rs/uuid"
+   },
+   {
+    "name": "wasmi",
+    "version": "1.1.0",
+    "notice": "Copyright (c) Robin Freyler",
+    "url": "https://github.com/wasmi-labs/wasmi"
+   },
+   {
+    "name": "wasmi_collections",
+    "version": "1.1.0",
+    "notice": "Copyright (c) Robin Freyler",
+    "url": "https://github.com/wasmi-labs/wasmi"
+   },
+   {
+    "name": "wasmi_core",
+    "version": "1.1.0",
+    "notice": "Copyright (c) Robin Freyler",
+    "url": "https://github.com/wasmi-labs/wasmi"
+   },
+   {
+    "name": "wasmi_ir",
+    "version": "1.1.0",
+    "notice": "Copyright (c) Robin Freyler",
+    "url": "https://github.com/wasmi-labs/wasmi"
    },
    {
     "name": "weezl",

@@ -119,6 +119,12 @@ Electron.
   - **Listen together:** start a session and share its code; whoever joins hears what you play,
     in step, from their own Navidrome server (the same song by id on the same server, found by
     title and artist on another).
+- **Add-ons:** features others make, installed from a `.tonearm-addon` file under Settings →
+  Add-ons, for example finding music on a service you run and having it fetched into your
+  library: the search page then offers to ask the add-on, and its page shows its settings and
+  what it's doing. Add-ons run sandboxed (WebAssembly): they can't read your files or your
+  Navidrome password, and reach only the addresses they show before you install them.
+  [docs/addons.md](docs/addons.md) says how to write one.
 - **Now Playing:** the cover large on a wash of its colours, with synced lyrics that follow
   the song (click a line to jump to it) or what's up next.
 - **Fits any window:** below about 1080 points wide the sidebar becomes a rail of icons (search
@@ -201,6 +207,7 @@ For development, `cargo run` opens the window on macOS, Windows or Linux.
 | Statistics: the listening log, counting it and the library | `src/listens.rs`, `src/app/stats.rs`, `src/ui/stats.rs` |
 | Tonearm Sync: the client, and the server it talks to | `src/stats_sync.rs`, `src/app/stats_sync.rs`, `docs/sync-api.md` |
 | Tonearm Sync's premium features: settings, recaps, remote, listening together | `src/cloud.rs`, `src/app/cloud.rs`, `src/app/remote.rs`, `src/app/together.rs` |
+| Add-ons: reading and installing them, the sandbox, the pages | `src/addons/`, `src/app/addons.rs`, `src/ui/addons.rs`, `addon-sdk/`, `docs/addons.md` |
 | Translations (`tr`/`trf`, a table per language) | `src/i18n/` |
 
 ## License

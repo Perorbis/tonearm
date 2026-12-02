@@ -29,6 +29,7 @@ mod ui;
 mod cloud;
 mod stats_sync;
 mod update;
+mod addons;
 
 use app::App;
 use rune::AppSpec;

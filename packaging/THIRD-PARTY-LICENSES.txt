@@ -305,6 +305,8 @@ realfft 3.5.1 (https://github.com/HEnquist/realfft)
     Copyright (c) 2020 Henrik Enquist and RealFFT contributors
 renderdoc-sys 1.1.0 (https://github.com/ebkalderon/renderdoc-rs)
     Copyright (c) 2022 Eyal Kalderon
+rfd 0.17.2 (https://github.com/PolyMeilex/rfd)
+    Copyright (c) 2022 Bartłomiej Maryńczak
 rtrb 0.3.6 (https://github.com/mgeier/rtrb)
     Copyright (c) Stjepan Glavina, Matthias Geier
 rubato 0.16.2 (https://github.com/HEnquist/rubato)
@@ -384,6 +386,8 @@ time 0.3.55 (https://github.com/time-rs/time)
     Copyright (c) Jacob Pratt et al.
 time-core 0.1.9 (https://github.com/time-rs/time)
     Copyright (c) Jacob Pratt et al.
+tonearm-addon 1.0.0
+    Copyright (c) 2026 Perorbis GmbH and the contributors
 tracing 0.1.44 (https://github.com/tokio-rs/tracing)
     Copyright (c) 2019 Tokio Contributors
 tracing-core 0.1.36 (https://github.com/tokio-rs/tracing)
@@ -413,6 +417,14 @@ utf_types 1.0.0 (https://github.com/hsivonen/utf_types)
 uuid 1.29.2 (https://github.com/uuid-rs/uuid)
     Copyright (c) 2014 The Rust Project Developers
     Copyright (c) 2018 Ashley Mannix, Christopher Armstrong, Dylan DPC, Hunar Roop Kahlon
+wasmi 1.1.0 (https://github.com/wasmi-labs/wasmi)
+    Copyright (c) Robin Freyler
+wasmi_collections 1.1.0 (https://github.com/wasmi-labs/wasmi)
+    Copyright (c) Robin Freyler
+wasmi_core 1.1.0 (https://github.com/wasmi-labs/wasmi)
+    Copyright (c) Robin Freyler
+wasmi_ir 1.1.0 (https://github.com/wasmi-labs/wasmi)
+    Copyright (c) Robin Freyler
 weezl 0.1.12 (https://github.com/image-rs/weezl)
     Copyright (c) HeroicKatora 2020
 wgpu 30.0.2 (https://github.com/gfx-rs/wgpu)
