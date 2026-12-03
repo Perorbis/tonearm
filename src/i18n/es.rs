@@ -765,4 +765,12 @@ pub const T: &[(&str, &str)] = &[
     ("The add-on took too long and was stopped.", "El complemento tardó demasiado y se detuvo."),
     ("The add-on stopped with an error ({code}).", "El complemento se detuvo con un error ({code})."),
     ("The add-on couldn't run: {e}", "El complemento no se pudo ejecutar: {e}"),
+    ("General", "General"),
+    ("Playback", "Reproducción"),
+    ("Services", "Servicios"),
+    ("Shortcuts", "Atajos"),
+    ("Show in Sidebar", "Mostrar en la barra lateral"),
+    ("Add-ons that have a page of their own get a link under ADD-ONS.", "Los complementos con una página propia tienen un enlace en COMPLEMENTOS."),
+    ("A link to this add-on's page under ADD-ONS in the sidebar.", "Un enlace a la página de este complemento en COMPLEMENTOS, en la barra lateral."),
+    ("The sidebar hides all add-ons now: Settings → General → Sidebar shows them again.", "La barra lateral oculta ahora todos los complementos: Ajustes → General → Barra lateral los vuelve a mostrar."),
 ];

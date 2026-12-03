@@ -22,6 +22,14 @@ pub const PAGES: [(&str, &str); 9] = [
 
 /// The key of the playlists section, which can be hidden like a page.
 pub const PLAYLISTS: &str = "playlists";
+/// The add-ons' group in the sidebar, as `sidebar_hidden` names it; one add-on is
+/// [`addon_key`].
+pub const ADDONS: &str = "addons";
+
+/// One add-on's entry in the sidebar, as `sidebar_hidden` names it.
+pub fn addon_key(id: &str) -> String {
+    format!("addon:{id}")
+}
 
 pub fn route(key: &str) -> Route {
     match key {

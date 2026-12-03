@@ -280,6 +280,15 @@ pub fn page(s: &App, id: &str, t: &Theme, w: f32) -> El {
         });
     }
 
+    if m.sidebar && on {
+        use crate::app::sidebar::{ADDONS, addon_key};
+        let key = addon_key(id);
+        let shown = s.sidebar_shows(&key);
+        let detail = if s.sidebar_shows(ADDONS) { tr("A link to this add-on's page under ADD-ONS in the sidebar.") } else { tr("The sidebar hides all add-ons now: Settings → General → Sidebar shows them again.") };
+        c = c.child(section(tr("SIDEBAR"), t));
+        c = c.child(setting(tr("Show in Sidebar"), detail, switch("addon-sidebar", shown, t).on_press(move |s: &mut App| s.set_sidebar_shown(&key, !shown)), t));
+    }
+
     c = c.child(section(tr("WHAT IT MAY DO"), t));
     let values = s.addon_settings(id).map(|a| &a.values);
     c = c.child(text(reach_text(m, values)).font(ty::SMALL).color(t.text2).wrap().mt(6.0));

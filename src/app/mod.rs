@@ -141,6 +141,25 @@ impl Route {
     }
 }
 
+/// The Settings page's tabs.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SettingsTab {
+    /// Servers, appearance, the sidebar, updates, about.
+    #[default]
+    General,
+    Playback,
+    /// The library, downloads and memory.
+    Library,
+    /// Last.fm, ListenBrainz, LRCLIB and Tonearm Sync.
+    Services,
+    Addons,
+    Shortcuts,
+}
+
+impl SettingsTab {
+    pub const ALL: [SettingsTab; 6] = [SettingsTab::General, SettingsTab::Playback, SettingsTab::Library, SettingsTab::Services, SettingsTab::Addons, SettingsTab::Shortcuts];
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Screen {
     /// Reading saved credentials and reaching the server.
@@ -389,6 +408,8 @@ pub struct App {
     pub updates: updates::Updates,
     /// Add-ons: installed, being installed, and what they answered.
     pub addons: addons::Addons,
+    /// The tab the Settings page shows.
+    pub settings_tab: SettingsTab,
 }
 
 impl App {
@@ -539,6 +560,7 @@ impl App {
             config_dir: dirs.config.clone(),
             updates: updates::Updates::new(),
             addons: addons::Addons::new(crate::addons::dir(&dirs.data)),
+            settings_tab: SettingsTab::General,
         };
         app.art.set_budget_mb(app.settings.art_memory_mb);
         app.engine.set_memory(app.settings.stream_memory);

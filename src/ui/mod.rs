@@ -238,15 +238,19 @@ pub fn page_icon(key: &str) -> &'static rune::Icon {
     }
 }
 
-/// Right-click on a sidebar page or section: hide it, or arrange the sidebar.
-fn sidebar_menu(key: &'static str, anchor: PointerPress, tx: &mut Tx) {
+/// Right-click on a sidebar page, section or add-on: hide it, or arrange the sidebar.
+fn sidebar_menu(key: impl Into<String>, anchor: PointerPress, tx: &mut Tx) {
+    let key: String = key.into();
     let menu = rune::PopupMenu::new().item(rune::PopupItem::new("hide", tr("Hide from Sidebar"))).item(rune::PopupItem::new("customize", tr("Customize Sidebar…")));
     tx.popup_menu(menu, anchor, move |s: &mut App, picked, _| match picked {
         Some("hide") => {
-            s.set_sidebar_shown(key, false);
+            s.set_sidebar_shown(&key, false);
             s.toast(tr("Hidden. Settings → Sidebar brings it back."));
         }
-        Some("customize") => s.navigate(Route::Settings),
+        Some("customize") => {
+            s.settings_tab = crate::app::SettingsTab::General;
+            s.navigate(Route::Settings);
+        }
         _ => {}
     });
 }
@@ -345,7 +349,7 @@ fn folder_rows(s: &App, n: &crate::app::sidebar::Node, depth: usize, t: &Theme, 
     lists
 }
 
-fn addon_icon(name: &str) -> &'static rune::Icon {
+pub fn addon_icon(name: &str) -> &'static rune::Icon {
     match name {
         "download" => &icons::DOWNLOAD,
         "playlist" => &icons::PLAYLIST,
@@ -375,13 +379,25 @@ fn sidebar(s: &App, cx: &mut Cx<App>, t: &Theme, compact: bool, width: f32) -> E
     let side_addons = s.sidebar_addons();
     if !side_addons.is_empty() {
         if !compact {
-            nav = nav.child(row().mt(18.0).mb(4.0).px(10.0).child(text(tr("ADD-ONS")).font(ty::CAPTION).color(t.text3)));
+            nav = nav.child(
+                row()
+                    .key("addons-header")
+                    .mt(18.0)
+                    .mb(4.0)
+                    .px(10.0)
+                    .on_secondary_press(|_: &mut App, pp: PointerPress, tx: &mut Tx| sidebar_menu(crate::app::sidebar::ADDONS, pp, tx))
+                    .child(text(tr("ADD-ONS")).font(ty::CAPTION).color(t.text3)),
+            );
         } else {
             nav = nav.child(el().h(10.0));
         }
         for addon in &side_addons {
             let id = addon.id().to_string();
-            nav = nav.child(nav_item(s, &format!("nav-addon-{id}"), &addon.manifest.name, addon_icon(&addon.manifest.icon), Route::Addon(id), t, compact));
+            let hide = crate::app::sidebar::addon_key(&id);
+            nav = nav.child(
+                nav_item(s, &format!("nav-addon-{id}"), &addon.manifest.name, addon_icon(&addon.manifest.icon), Route::Addon(id), t, compact)
+                    .on_secondary_press(move |_: &mut App, pp: PointerPress, tx: &mut Tx| sidebar_menu(hide.clone(), pp, tx)),
+            );
         }
     }
     let show_playlists = s.sidebar_shows(crate::app::sidebar::PLAYLISTS);

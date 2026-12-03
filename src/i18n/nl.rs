@@ -765,4 +765,12 @@ pub const T: &[(&str, &str)] = &[
     ("The add-on took too long and was stopped.", "De add-on deed er te lang over en is gestopt."),
     ("The add-on stopped with an error ({code}).", "De add-on stopte met een fout ({code})."),
     ("The add-on couldn't run: {e}", "De add-on kon niet draaien: {e}"),
+    ("General", "Algemeen"),
+    ("Playback", "Afspelen"),
+    ("Services", "Diensten"),
+    ("Shortcuts", "Sneltoetsen"),
+    ("Show in Sidebar", "Tonen in de zijbalk"),
+    ("Add-ons that have a page of their own get a link under ADD-ONS.", "Add-ons met een eigen pagina krijgen een link onder ADD-ONS."),
+    ("A link to this add-on's page under ADD-ONS in the sidebar.", "Een link naar de pagina van deze add-on onder ADD-ONS in de zijbalk."),
+    ("The sidebar hides all add-ons now: Settings → General → Sidebar shows them again.", "De zijbalk verbergt nu alle add-ons: Instellingen → Algemeen → Zijbalk toont ze weer."),
 ];
