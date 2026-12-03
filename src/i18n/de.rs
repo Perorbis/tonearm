@@ -765,4 +765,12 @@ pub const T: &[(&str, &str)] = &[
     ("The add-on took too long and was stopped.", "Das Add-on hat zu lange gebraucht und wurde gestoppt."),
     ("The add-on stopped with an error ({code}).", "Das Add-on wurde mit einem Fehler beendet ({code})."),
     ("The add-on couldn't run: {e}", "Das Add-on konnte nicht laufen: {e}"),
+    ("General", "Allgemein"),
+    ("Playback", "Wiedergabe"),
+    ("Services", "Dienste"),
+    ("Shortcuts", "Tastenkürzel"),
+    ("Show in Sidebar", "In der Seitenleiste zeigen"),
+    ("Add-ons that have a page of their own get a link under ADD-ONS.", "Add-ons mit einer eigenen Seite bekommen einen Link unter ADD-ONS."),
+    ("A link to this add-on's page under ADD-ONS in the sidebar.", "Ein Link zur Seite dieses Add-ons unter ADD-ONS in der Seitenleiste."),
+    ("The sidebar hides all add-ons now: Settings → General → Sidebar shows them again.", "Die Seitenleiste blendet gerade alle Add-ons aus: Einstellungen → Allgemein → Seitenleiste zeigt sie wieder."),
 ];

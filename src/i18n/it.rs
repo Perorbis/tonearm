@@ -765,4 +765,12 @@ pub const T: &[(&str, &str)] = &[
     ("The add-on took too long and was stopped.", "Il componente ci ha messo troppo ed è stato fermato."),
     ("The add-on stopped with an error ({code}).", "Il componente si è fermato con un errore ({code})."),
     ("The add-on couldn't run: {e}", "Il componente non è riuscito ad avviarsi: {e}"),
+    ("General", "Generali"),
+    ("Playback", "Riproduzione"),
+    ("Services", "Servizi"),
+    ("Shortcuts", "Scorciatoie"),
+    ("Show in Sidebar", "Mostra nella barra laterale"),
+    ("Add-ons that have a page of their own get a link under ADD-ONS.", "I componenti aggiuntivi con una pagina propria hanno un link sotto COMPONENTI AGGIUNTIVI."),
+    ("A link to this add-on's page under ADD-ONS in the sidebar.", "Un link alla pagina di questo componente sotto COMPONENTI AGGIUNTIVI nella barra laterale."),
+    ("The sidebar hides all add-ons now: Settings → General → Sidebar shows them again.", "La barra laterale ora nasconde tutti i componenti: Impostazioni → Generali → Barra laterale li mostra di nuovo."),
 ];

@@ -765,4 +765,12 @@ pub const T: &[(&str, &str)] = &[
     ("The add-on took too long and was stopped.", "Tillägget tog för lång tid och stoppades."),
     ("The add-on stopped with an error ({code}).", "Tillägget stoppade med ett fel ({code})."),
     ("The add-on couldn't run: {e}", "Tillägget kunde inte köras: {e}"),
+    ("General", "Allmänt"),
+    ("Playback", "Uppspelning"),
+    ("Services", "Tjänster"),
+    ("Shortcuts", "Kortkommandon"),
+    ("Show in Sidebar", "Visa i sidofältet"),
+    ("Add-ons that have a page of their own get a link under ADD-ONS.", "Tillägg med en egen sida får en länk under TILLÄGG."),
+    ("A link to this add-on's page under ADD-ONS in the sidebar.", "En länk till tilläggets sida under TILLÄGG i sidofältet."),
+    ("The sidebar hides all add-ons now: Settings → General → Sidebar shows them again.", "Sidofältet döljer just nu alla tillägg: Inställningar → Allmänt → Sidofält visar dem igen."),
 ];

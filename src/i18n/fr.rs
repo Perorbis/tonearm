@@ -765,4 +765,12 @@ pub const T: &[(&str, &str)] = &[
     ("The add-on took too long and was stopped.", "Le module a pris trop de temps et a été arrêté."),
     ("The add-on stopped with an error ({code}).", "Le module s'est arrêté sur une erreur ({code})."),
     ("The add-on couldn't run: {e}", "Le module n'a pas pu s'exécuter : {e}"),
+    ("General", "Général"),
+    ("Playback", "Lecture"),
+    ("Services", "Services"),
+    ("Shortcuts", "Raccourcis"),
+    ("Show in Sidebar", "Afficher dans la barre latérale"),
+    ("Add-ons that have a page of their own get a link under ADD-ONS.", "Les modules qui ont leur propre page ont un lien sous MODULES."),
+    ("A link to this add-on's page under ADD-ONS in the sidebar.", "Un lien vers la page de ce module sous MODULES dans la barre latérale."),
+    ("The sidebar hides all add-ons now: Settings → General → Sidebar shows them again.", "La barre latérale masque actuellement tous les modules : Réglages → Général → Barre latérale les affiche à nouveau."),
 ];

@@ -157,9 +157,19 @@ impl App {
         self.addons.list.iter().filter(|a| a.provides(provides::SEARCH) && self.addon_enabled(a.id())).cloned().collect()
     }
 
-    /// Enabled add-ons that asked to appear in the sidebar.
-    pub fn sidebar_addons(&self) -> Vec<Arc<Addon>> {
+    /// Enabled add-ons that asked to appear in the sidebar, whether it shows them or not.
+    pub fn sidebar_capable_addons(&self) -> Vec<Arc<Addon>> {
         self.addons.list.iter().filter(|a| a.manifest.sidebar && self.addon_enabled(a.id())).cloned().collect()
+    }
+
+    /// The add-ons the sidebar shows: none when its add-ons group is hidden, and not those
+    /// hidden one by one.
+    pub fn sidebar_addons(&self) -> Vec<Arc<Addon>> {
+        use super::sidebar::{ADDONS, addon_key};
+        if !self.sidebar_shows(ADDONS) {
+            return Vec::new();
+        }
+        self.sidebar_capable_addons().into_iter().filter(|a| self.sidebar_shows(&addon_key(a.id()))).collect()
     }
 
     /// Shows the Open dialog for an add-on file.
@@ -197,6 +207,7 @@ impl App {
                     let update_from = s.addon(addon.id()).map(|a| a.manifest.version.clone());
                     s.addons.pending = Some(Pending { addon: Arc::new(addon), bytes: Arc::new(bytes), update_from });
                     s.addons.path = None;
+                    s.settings_tab = super::SettingsTab::Addons;
                     if s.route != Route::Settings {
                         s.navigate(Route::Settings);
                     }
@@ -248,6 +259,7 @@ impl App {
         self.addons.list.retain(|a| a.id() != id);
         self.addons.forget(id);
         if self.route == Route::Addon(id.to_string()) {
+            self.settings_tab = super::SettingsTab::Addons;
             self.navigate(Route::Settings);
         }
         let (dir, id) = (self.addons.dir.clone(), id.to_string());
