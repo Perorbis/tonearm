@@ -264,6 +264,7 @@ impl App {
             Route::Artist(id) => self.load_artist(&id),
             // A smart playlist's songs change with the library: fetched afresh each visit.
             Route::Playlist(id) => {
+                self.playlist_find_for(&id);
                 let smart = self.playlist_is_smart(&id);
                 self.load_playlist(&id, smart)
             }
@@ -469,13 +470,47 @@ impl App {
         self.sort_playlist(id);
     }
 
-    /// Orders the loaded playlist `id` as its view sort says.
+    /// Orders the loaded playlist `id` as its view sort says, and shows only the songs its
+    /// search finds.
     pub fn sort_playlist(&mut self, id: &str) {
         let sort = self.playlist_sort(id);
+        let query = self.playlist_query(id).to_string();
         let ratings = &self.ratings;
         if let Some(Load::Ready(p)) = self.playlist_pages.get_mut(id) {
-            p.order = if sort.is_manual() { Vec::new() } else { view_order(&p.songs, sort, |s| ratings.get(&s.id).copied().unwrap_or(s.user_rating)) };
+            p.view = playlist_view(&p.songs, sort, &query, |s| ratings.get(&s.id).copied().unwrap_or(s.user_rating));
         }
+    }
+
+    /// What the search field on the playlist `id`'s page looks for (empty for all its songs).
+    pub fn playlist_query(&self, id: &str) -> &str {
+        if self.playlist_find_id == id { self.playlist_find.text.trim() } else { "" }
+    }
+
+    /// The search field on a playlist's page changed.
+    pub fn playlist_find_changed(&mut self) {
+        let id = self.playlist_find_id.clone();
+        self.sort_playlist(&id);
+    }
+
+    /// Empties the search field on a playlist's page.
+    pub fn clear_playlist_find(&mut self) {
+        self.playlist_find = rune::TextEdit::new("");
+        self.playlist_find_changed();
+    }
+
+    /// The search field belongs to the playlist `id` now: another playlist's search ends.
+    fn playlist_find_for(&mut self, id: &str) {
+        if self.playlist_find_id != id {
+            let old = std::mem::replace(&mut self.playlist_find_id, id.to_string());
+            self.playlist_find = rune::TextEdit::new("");
+            self.sort_playlist(&old);
+        }
+    }
+
+    /// The playlist `id`'s songs can be dragged into a new order: it's the user's, and the
+    /// view shows all of them, in its own order.
+    pub fn playlist_reorderable(&self, id: &str) -> bool {
+        self.playlist_sort(id).is_manual() && self.playlist_editable(id) && self.playlist_query(id).is_empty()
     }
 
     pub fn load_playlists(&mut self) {
@@ -790,6 +825,19 @@ pub fn matching_playlists(playlists: &[crate::subsonic::Playlist], q: &str) -> V
 
 /// The order songs show in under `sort`: indexes into `songs`. Ties keep the playlist's order;
 /// the natural direction puts the newest, most played and best rated first.
+/// The songs of a playlist that show (indexes into `songs`, in the order they show): sorted as
+/// `sort` says, and only those with every word of `query` in their title, artists or album.
+/// `None` when that's all of them, in the playlist's own order.
+fn playlist_view(songs: &[Song], sort: ListSort, query: &str, rating: impl Fn(&Song) -> u8) -> Option<Vec<usize>> {
+    let words: Vec<String> = query.to_lowercase().split_whitespace().map(str::to_string).collect();
+    let view = (!sort.is_manual()).then(|| view_order(songs, sort, rating));
+    if words.is_empty() {
+        return view;
+    }
+    let all = view.unwrap_or_else(|| (0..songs.len()).collect());
+    Some(all.into_iter().filter(|&i| super::palette::matches(&format!("{} {} {}", songs[i].title, songs[i].artist_line(), songs[i].album), &words)).collect())
+}
+
 pub fn view_order(songs: &[Song], sort: ListSort, rating: impl Fn(&Song) -> u8) -> Vec<usize> {
     let mut order: Vec<usize> = (0..songs.len()).collect();
     let lower = |s: &str| s.to_lowercase();
@@ -839,6 +887,29 @@ mod sort_tests {
         assert_eq!(by(SongSort::Duration, true), [2, 0, 1]);
         // Ties keep the playlist's order.
         assert_eq!(by(SongSort::Plays, false), [1, 2, 0]);
+    }
+
+    #[test]
+    fn searches_inside_a_playlist() {
+        let mut songs = vec![song("Blue in Green", "Miles Davis", 200, 1), song("So What", "Miles Davis", 100, 9), song("Naima", "John Coltrane", 300, 3)];
+        songs[2].album = "Giant Steps".into();
+        let view = |sort: SongSort, q: &str| playlist_view(&songs, ListSort { by: sort, reverse: false }, q, |s| s.user_rating);
+        assert_eq!(view(SongSort::Manual, ""), None);
+        assert_eq!(view(SongSort::Manual, "  "), None);
+        assert_eq!(view(SongSort::Manual, "miles"), Some(vec![0, 1]));
+        // Every word, anywhere in title, artists or album; sorted as the view says.
+        assert_eq!(view(SongSort::Plays, "MILES what"), Some(vec![1]));
+        assert_eq!(view(SongSort::Title, "miles"), Some(vec![0, 1]));
+        assert_eq!(view(SongSort::Plays, "davis"), Some(vec![1, 0]));
+        assert_eq!(view(SongSort::Manual, "giant"), Some(vec![2]));
+        assert_eq!(view(SongSort::Manual, "polka"), Some(vec![]));
+
+        let pl = crate::subsonic::Playlist { songs: songs.clone(), view: view(SongSort::Plays, "davis"), ..Default::default() };
+        assert_eq!(pl.shown_count(), 2);
+        assert_eq!(pl.shown(0).map(|s| s.title.as_str()), Some("So What"));
+        assert_eq!(pl.original_index(1), 0);
+        assert!(pl.shown(2).is_none());
+        assert_eq!(pl.shown_songs().len(), 2);
     }
 
     #[test]

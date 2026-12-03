@@ -153,10 +153,10 @@ pub struct Playlist {
     pub valid_until: String,
     #[serde(rename = "entry")]
     pub songs: Vec<Song>,
-    /// The order the songs show in (indexes into `songs`), when the view sorts them; empty
-    /// for the server's order.
+    /// The songs shown (indexes into `songs`, in the order they show) when the view sorts or
+    /// filters them; `None` shows them all, in the playlist's own order.
     #[serde(skip)]
-    pub order: Vec<usize>,
+    pub view: Option<Vec<usize>>,
 }
 
 impl Playlist {
@@ -171,9 +171,16 @@ impl Playlist {
     pub fn editable(&self, user: &str) -> bool {
         !self.readonly && self.valid_until.is_empty() && (self.owner.is_empty() || self.owner == user)
     }
-    /// The index in `songs` of the song shown at `shown`.
+    /// How many songs show.
+    pub fn shown_count(&self) -> usize {
+        self.view.as_ref().map_or(self.songs.len(), Vec::len)
+    }
+    /// The index in `songs` of the song shown at `shown` (past the end when none shows there).
     pub fn original_index(&self, shown: usize) -> usize {
-        if self.order.len() == self.songs.len() { self.order.get(shown).copied().unwrap_or(shown) } else { shown }
+        match &self.view {
+            Some(view) => view.get(shown).copied().unwrap_or(self.songs.len()),
+            None => shown,
+        }
     }
     /// The song shown at `shown`.
     pub fn shown(&self, shown: usize) -> Option<&Song> {
@@ -181,7 +188,7 @@ impl Playlist {
     }
     /// The songs in the order they show.
     pub fn shown_songs(&self) -> Vec<Song> {
-        (0..self.songs.len()).filter_map(|i| self.shown(i).cloned()).collect()
+        (0..self.shown_count()).filter_map(|i| self.shown(i).cloned()).collect()
     }
 }
 

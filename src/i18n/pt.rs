@@ -773,4 +773,9 @@ pub const T: &[(&str, &str)] = &[
     ("Add-ons that have a page of their own get a link under ADD-ONS.", "Extensões com página própria ganham um link em EXTENSÕES."),
     ("A link to this add-on's page under ADD-ONS in the sidebar.", "Um link para a página desta extensão em EXTENSÕES, na barra lateral."),
     ("The sidebar hides all add-ons now: Settings → General → Sidebar shows them again.", "A barra lateral está ocultando todas as extensões: Configurações → Geral → Barra lateral as mostra de novo."),
+    ("Search in Playlist", "Pesquisar na lista"),
+    ("Clear Search", "Limpar pesquisa"),
+    ("{shown} of {total} songs", "{shown} de {total} músicas"),
+    ("No songs found", "Nenhuma música encontrada"),
+    ("Nothing in this playlist matches “{query}”.", "Nada nesta lista corresponde a “{query}”."),
 ];

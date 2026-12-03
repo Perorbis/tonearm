@@ -382,6 +382,9 @@ pub struct App {
     pub devices: Vec<String>,
     /// A rename in progress: the playlist and its field.
     pub renaming: Option<(String, TextEdit)>,
+    /// The search field on a playlist's page, and the playlist it searches.
+    pub playlist_find: TextEdit,
+    pub playlist_find_id: String,
     pub queue_dirty_at: Option<f64>,
     pub clock: f64,
     /// Set by a job whose change the view doesn't show (a progress tick).
@@ -545,6 +548,8 @@ impl App {
             scan: None,
             devices: Vec::new(),
             renaming: None,
+            playlist_find: TextEdit::new(""),
+            playlist_find_id: String::new(),
             queue_dirty_at: None,
             clock: 0.0,
             quiet: false,

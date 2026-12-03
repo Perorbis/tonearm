@@ -773,4 +773,9 @@ pub const T: &[(&str, &str)] = &[
     ("Add-ons that have a page of their own get a link under ADD-ONS.", "Tillägg med en egen sida får en länk under TILLÄGG."),
     ("A link to this add-on's page under ADD-ONS in the sidebar.", "En länk till tilläggets sida under TILLÄGG i sidofältet."),
     ("The sidebar hides all add-ons now: Settings → General → Sidebar shows them again.", "Sidofältet döljer just nu alla tillägg: Inställningar → Allmänt → Sidofält visar dem igen."),
+    ("Search in Playlist", "Sök i spellistan"),
+    ("Clear Search", "Rensa sökningen"),
+    ("{shown} of {total} songs", "{shown} av {total} låtar"),
+    ("No songs found", "Inga låtar hittades"),
+    ("Nothing in this playlist matches “{query}”.", "Inget i spellistan matchar ”{query}”."),
 ];

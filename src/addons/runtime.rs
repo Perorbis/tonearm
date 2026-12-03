@@ -188,6 +188,9 @@ fn http(host: &mut Host, raw: &[u8]) -> HttpReply {
     if !host.allowed.contains(&to) {
         return reply_error(format!("not allowed to reach {to}: it isn't in the add-on's settings or manifest"));
     }
+    if let Some((name, _)) = req.headers.iter().find(|(_, v)| !v.bytes().all(|b| b == b'\t' || (b' '..=b'~').contains(&b))) {
+        return reply_error(format!("the {name} header can only hold ASCII letters, digits, spaces and symbols"));
+    }
     host.requests += 1;
     if host.requests > MAX_REQUESTS {
         return reply_error("too many requests in one call");
@@ -345,6 +348,13 @@ pub mod tests {
         // The app sets the host, whatever the add-on says.
         assert!(!seen.contains("evil.example"));
         assert!(seen.contains("Tonearm/"));
+    }
+
+    #[test]
+    fn header_values_must_be_plain_ascii() {
+        let wasm = fetcher(r#"{"method":"GET","url":"https://allowed.example/","headers":[["X-Api-Key","schlüssel"]]}"#);
+        let r = run(&wasm, vec![origin("https://allowed.example").unwrap()]).unwrap();
+        assert_eq!(r["error"], "the X-Api-Key header can only hold ASCII letters, digits, spaces and symbols", "{r}");
     }
 
     #[test]

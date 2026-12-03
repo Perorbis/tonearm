@@ -773,4 +773,9 @@ pub const T: &[(&str, &str)] = &[
     ("Add-ons that have a page of their own get a link under ADD-ONS.", "Add-ons met een eigen pagina krijgen een link onder ADD-ONS."),
     ("A link to this add-on's page under ADD-ONS in the sidebar.", "Een link naar de pagina van deze add-on onder ADD-ONS in de zijbalk."),
     ("The sidebar hides all add-ons now: Settings → General → Sidebar shows them again.", "De zijbalk verbergt nu alle add-ons: Instellingen → Algemeen → Zijbalk toont ze weer."),
+    ("Search in Playlist", "Zoeken in afspeellijst"),
+    ("Clear Search", "Zoekopdracht wissen"),
+    ("{shown} of {total} songs", "{shown} van {total} nummers"),
+    ("No songs found", "Geen nummers gevonden"),
+    ("Nothing in this playlist matches “{query}”.", "Niets in deze afspeellijst komt overeen met ‘{query}’."),
 ];
