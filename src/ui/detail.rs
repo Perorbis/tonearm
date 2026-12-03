@@ -310,10 +310,51 @@ pub fn playlist(s: &App, id: &str, t: &Theme, w: f32) -> El {
     if p.songs.is_empty() {
         return page.child(if smart { widgets::empty(t, tr("No songs match yet"), tr("Its rules pick songs as your library grows.")) } else { widgets::empty(t, tr("This playlist is empty"), tr("Add songs from their ⋯ menu.")) });
     }
+    let query = s.playlist_query(&p.id);
+    let mut bar = row().w_full().px(PAGE_PAD).pb(12.0).gap(12.0).center_y().child(find_field(s, inner.min(320.0), t));
+    if !query.is_empty() {
+        let found = trf("{shown} of {total} songs", &[("shown", &p.shown_count().to_string()), ("total", &p.songs.len().to_string())]);
+        bar = bar.child(text(found).font(ty::SMALL).color(t.text2));
+    }
+    page = page.child(bar);
+    if p.shown_count() == 0 {
+        return page.child(widgets::empty(t, tr("No songs found"), &trf("Nothing in this playlist matches “{query}”.", &[("query", &query)])));
+    }
     let key = p.id.clone();
     let get = super::pages::song_getter(move |s: &App, i| s.playlist_pages.get(&key).and_then(Load::ready).and_then(|p| p.shown(i)));
-    page = page.child(col().px(PAGE_PAD).child(list_header(inner, true, t)).child(song_list("pl-songs", ListRef::Playlist(p.id.clone()), p.songs.len(), inner, t, get, true, None)));
+    page = page.child(col().px(PAGE_PAD).child(list_header(inner, true, t)).child(song_list("pl-songs", ListRef::Playlist(p.id.clone()), p.shown_count(), inner, t, get, true, None)));
     page
+}
+
+/// Looks for songs in the playlist shown, by their title, artists or album.
+fn find_field(s: &App, w: f32, t: &Theme) -> El {
+    let mut field = row()
+        .key("pl-find-box")
+        .w(w)
+        .h(34.0)
+        .pl(10.0)
+        .pr(4.0)
+        .gap(8.0)
+        .center_y()
+        .radius(9.0)
+        .fill(t.field)
+        .focus_within_ring(2.0, 0.0, t.accent)
+        .child(icon(&icons::SEARCH, 14.0).color(t.text3))
+        .child(
+            text_input(&s.playlist_find, ty::BODY)
+                .key("pl-find")
+                .single_line()
+                .on_edit(|s: &mut App| &mut s.playlist_find)
+                .on_input_change(|s: &mut App, _| s.playlist_find_changed())
+                .placeholder(tr("Search in Playlist"), t.text3)
+                .label(tr("Search in Playlist"))
+                .color(t.text)
+                .grow(1.0),
+        );
+    if !s.playlist_find.text.is_empty() {
+        field = field.child(widgets::icon_button("pl-find-clear", &icons::CLOSE, 12.0, t.text2, t, tr("Clear Search")).on_press(|s: &mut App| s.clear_playlist_find()));
+    }
+    field
 }
 
 /// How the playlist shows its songs: its own order or sorted (the view only).

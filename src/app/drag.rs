@@ -131,7 +131,7 @@ impl App {
                 tx.instant();
                 tx.element_at(at[0], at[1], |s: &mut App, picked, _| {
                     let page = match &s.route {
-                        super::Route::Playlist(id) if s.playlist_sort(id).is_manual() && s.playlist_editable(id) => Some(id.clone()),
+                        super::Route::Playlist(id) if s.playlist_reorderable(id) => Some(id.clone()),
                         _ => None,
                     };
                     let target = picked

@@ -388,7 +388,7 @@ pub fn track_row(s: &App, song: &Song, ctx: RowCtx, t: &Theme, w: f32) -> El {
                 label: song.title.clone(),
                 queue_id: ctx.queue_id,
                 playlist_row: match &ctx.list {
-                    ListRef::Playlist(id) if s.playlist_sort(id).is_manual() && s.playlist_editable(id) => Some((id.clone(), s.playlist_pages.get(id).and_then(Load::ready).map_or(ctx.index, |p| p.original_index(ctx.index)))),
+                    ListRef::Playlist(id) if s.playlist_reorderable(id) => Some((id.clone(), s.playlist_pages.get(id).and_then(Load::ready).map_or(ctx.index, |p| p.original_index(ctx.index)))),
                     _ => None,
                 },
                 songs: vec![song],

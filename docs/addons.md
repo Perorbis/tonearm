@@ -26,7 +26,8 @@ another add-on's settings. In particular:
   the origins (scheme, host and port) its manifest lists under `network`, or that the user typed
   into one of its `url` settings marked `"network": true`. Redirects aren't followed: the add-on
   gets the 3xx and asks again, if it may. The app sets `Host`, `Content-Length`, `Connection`
-  and the user agent itself.
+  and the user agent itself. Header values hold printable ASCII only (letters, digits, spaces
+  and symbols): a request with anything else, such as `ü` or `€`, gets an error and isn't sent.
 - **Budgets per call:** about four billion WebAssembly instructions, 128 MB of memory, 40
   requests, 120 seconds a request and five minutes in all. A call that runs out is stopped and
   the user sees why.
