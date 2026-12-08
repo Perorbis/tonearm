@@ -72,7 +72,8 @@ fn field(key: &str, label: &str, edit: &rune::TextEdit, placeholder: &str, t: &T
                     .on_submit(|s: &mut App, _| s.sign_in())
                     .placeholder(placeholder, t.text3)
                     .color(t.text)
-                    .grow(1.0),
+                    .grow(1.0)
+                    .min_w(0.0),
             ),
         )
 }
@@ -166,7 +167,8 @@ fn search_field(s: &App, t: &Theme) -> El {
                 .on_input_change(|s: &mut App, _| s.search_changed())
                 .placeholder(tr("Search"), t.text3)
                 .color(t.text)
-                .grow(1.0),
+                .grow(1.0)
+                .min_w(0.0),
         )
 }
 
