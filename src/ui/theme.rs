@@ -24,6 +24,8 @@ pub struct Theme {
     /// Text and icons on an accent fill.
     pub on_accent: Color,
     pub accent_soft: Color,
+    /// Under selected text in a field: the accent, see-through enough to read the text on it.
+    pub selection: Color,
     pub good: Color,
     pub danger: Color,
     pub shadow: Color,
@@ -61,6 +63,7 @@ impl Theme {
                 accent,
                 on_accent,
                 accent_soft: oklcha(0.74, c, h, 0.16),
+                selection: oklcha(0.74, c, h, 0.38),
                 good: oklch(0.78, 0.15, 150.0),
                 danger: oklch(0.68, 0.19, 25.0),
                 shadow: oklcha(0.0, 0.0, 0.0, 0.45),
@@ -85,6 +88,7 @@ impl Theme {
                 accent,
                 on_accent,
                 accent_soft: oklcha(0.56, c, h, 0.12),
+                selection: oklcha(0.62, c, h, 0.3),
                 good: oklch(0.6, 0.15, 150.0),
                 danger: oklch(0.58, 0.2, 25.0),
                 shadow: oklcha(0.0, 0.0, 0.0, 0.18),

@@ -65,7 +65,7 @@ fn field(key: &str, label: &str, edit: &rune::TextEdit, placeholder: &str, t: &T
         .child(text(label.to_string()).font(ty::SMALL_STRONG).color(t.text2))
         .child(
             row().w_full().h(38.0).px(12.0).center_y().radius(9.0).fill(t.field).border(1.0, t.line).focus_within_ring(2.0, 0.0, t.accent).child(
-                text_input(edit, ty::BODY)
+                text_input(edit, ty::BODY).selection_color(t.selection)
                     .key(key)
                     .single_line()
                     .on_edit(access)
@@ -160,7 +160,7 @@ fn search_field(s: &App, t: &Theme) -> El {
         .focus_within_ring(2.0, 0.0, t.accent)
         .child(icon(&widgets_icons::SEARCH, 14.0).color(t.text3))
         .child(
-            text_input(&s.search, ty::BODY)
+            text_input(&s.search, ty::BODY).selection_color(t.selection)
                 .key("search")
                 .single_line()
                 .on_edit(|s: &mut App| &mut s.search)
@@ -287,7 +287,7 @@ fn folder_row(s: &App, f: &crate::config::PlaylistFolder, count: usize, depth: u
     let dropping = s.drag.as_ref().and_then(|d| d.target.as_ref()) == Some(&Target::Folder(f.id.clone()));
     let editing = s.folder_edit.as_ref().filter(|(fid, _)| *fid == f.id);
     let name: El = match editing {
-        Some((_, edit)) => text_input(edit, ty::NAV)
+        Some((_, edit)) => text_input(edit, ty::NAV).selection_color(t.selection)
             .key("rename-folder")
             .single_line()
             .on_edit(|s: &mut App| match s.folder_edit.as_mut() {

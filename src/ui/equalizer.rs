@@ -115,7 +115,7 @@ pub fn view(s: &App, t: &Theme, w: f32) -> El {
     page = page.child(text(tr("YOUR HEADPHONES")).font(ty::CAPTION).color(t.text3).mt(14.0));
     if let Some(b) = &s.eq_browser {
         let field = row().w(inner).h(38.0).px(12.0).gap(8.0).center_y().radius(9.0).fill(t.field).focus_within_ring(2.0, 0.0, t.accent).child(icon(&icons::SEARCH, 14.0).color(t.text3)).child(
-            text_input(&b.query, ty::BODY)
+            text_input(&b.query, ty::BODY).selection_color(t.selection)
                 .key("eq-search")
                 .single_line()
                 .on_edit(|s: &mut App| &mut s.eq_browser.as_mut().expect("eq page").query)

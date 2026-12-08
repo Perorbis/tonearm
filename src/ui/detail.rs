@@ -258,7 +258,7 @@ pub fn playlist(s: &App, id: &str, t: &Theme, w: f32) -> El {
     };
     let renaming = s.renaming.as_ref().filter(|(rid, _)| rid == &p.id);
     let title: El = match renaming {
-        Some((_, edit)) => text_input(edit, ty::DISPLAY)
+        Some((_, edit)) => text_input(edit, ty::DISPLAY).selection_color(t.selection)
             .key("rename")
             .single_line()
             .on_edit(|s: &mut App| match s.renaming.as_mut() {
@@ -341,7 +341,7 @@ fn find_field(s: &App, w: f32, t: &Theme) -> El {
         .focus_within_ring(2.0, 0.0, t.accent)
         .child(icon(&icons::SEARCH, 14.0).color(t.text3))
         .child(
-            text_input(&s.playlist_find, ty::BODY)
+            text_input(&s.playlist_find, ty::BODY).selection_color(t.selection)
                 .key("pl-find")
                 .single_line()
                 .on_edit(|s: &mut App| &mut s.playlist_find)

@@ -96,9 +96,9 @@ pub fn view(s: &App, t: &Theme, w: f32) -> El {
                 .join("\n\n");
             card = card
                 .child(text(tr("NOTICES")).font(ty::CAPTION).color(t.text3).mt(8.0))
-                .child(text(notices).font(ty::SMALL.lh(17.0)).color(t.text2).wrap().w(inner - 36.0).selectable(true))
+                .child(text(notices).font(ty::SMALL.lh(17.0)).color(t.text2).wrap().w(inner - 36.0).selectable(true).selection_color(t.selection))
                 .child(text(tr("LICENSE")).font(ty::CAPTION).color(t.text3).mt(8.0))
-                .child(text(g.body.clone()).font(ty::SMALL.lh(17.0)).color(t.text2).wrap().w(inner - 36.0).selectable(true));
+                .child(text(g.body.clone()).font(ty::SMALL.lh(17.0)).color(t.text2).wrap().w(inner - 36.0).selectable(true).selection_color(t.selection));
         }
         c = c.child(card);
     }

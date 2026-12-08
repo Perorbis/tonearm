@@ -81,7 +81,7 @@ fn pairing(p: &crate::app::cast::Pairing, code: &rune::TextEdit, t: &Theme) -> E
         .border(1.0, t.line)
         .focus_within_ring(2.0, 0.0, t.accent)
         .child(
-            text_input(code, ty::BODY)
+            text_input(code, ty::BODY).selection_color(t.selection)
                 .key("pair-code")
                 .single_line()
                 .on_edit(|s: &mut App| &mut s.cast_picker.pairing_code)

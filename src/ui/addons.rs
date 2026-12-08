@@ -119,7 +119,7 @@ fn consent(p: &crate::app::addons::Pending, t: &Theme) -> El {
 /// A one-line text field with a key of its own.
 fn field(key: &str, edit: &TextEdit, placeholder: &str, t: &Theme, access: impl for<'a> Fn(&'a mut App) -> &'a mut TextEdit + 'static, submit: impl Fn(&mut App) + 'static) -> El {
     row().w(260.0).h(34.0).px(10.0).center_y().radius(8.0).fill(t.field).border(1.0, t.line).focus_within_ring(2.0, 0.0, t.accent).child(
-        rune::text_input(edit, ty::BODY)
+        rune::text_input(edit, ty::BODY).selection_color(t.selection)
             .key(key.to_string())
             .single_line()
             .on_edit(access)
@@ -406,7 +406,7 @@ fn render_form(s: &App, id: &str, f: &Form, t: &Theme) -> El {
                     .border(1.0, t.line)
                     .focus_within_ring(2.0, 0.0, t.accent)
                     .child(
-                        rune::text_input(&edit, ty::BODY)
+                        rune::text_input(&edit, ty::BODY).selection_color(t.selection)
                             .key(wkey)
                             .on_edit(move |s: &mut App| s.addon_form_field(&aid, &fid, &key, &init_cb, false))
                             .placeholder(fld.placeholder.clone(), t.text3)
