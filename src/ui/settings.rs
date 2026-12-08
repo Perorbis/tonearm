@@ -675,7 +675,7 @@ fn sidebar_section(s: &App, t: &Theme) -> El {
 /// A password or token field.
 fn secret_field(key: &'static str, edit: &rune::TextEdit, placeholder: &str, t: &Theme, access: fn(&mut App) -> &mut rune::TextEdit, submit: fn(&mut App)) -> El {
     row().w(240.0).h(34.0).px(10.0).center_y().radius(8.0).fill(t.field).border(1.0, t.line).focus_within_ring(2.0, 0.0, t.accent).child(
-        rune::text_input(edit, ty::BODY)
+        rune::text_input(edit, ty::BODY).selection_color(t.selection)
             .key(key)
             .single_line()
             .on_edit(access)
@@ -705,7 +705,7 @@ fn ago(at: u64) -> String {
 /// A text field for an address.
 fn plain_field(key: &'static str, edit: &rune::TextEdit, placeholder: &str, t: &Theme, access: fn(&mut App) -> &mut rune::TextEdit, submit: fn(&mut App)) -> El {
     row().w(240.0).h(34.0).px(10.0).center_y().radius(8.0).fill(t.field).border(1.0, t.line).focus_within_ring(2.0, 0.0, t.accent).child(
-        rune::text_input(edit, ty::BODY)
+        rune::text_input(edit, ty::BODY).selection_color(t.selection)
             .key(key)
             .single_line()
             .on_edit(access)

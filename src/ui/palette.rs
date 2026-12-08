@@ -35,7 +35,7 @@ pub fn view(s: &App, t: &Theme, win_w: f32) -> El {
         .border_sides([0.0, 0.0, 1.0, 0.0], t.line)
         .child(icon(&icons::SEARCH, 16.0).color(t.text3))
         .child(
-            text_input(&p.input, ty::HEADING)
+            text_input(&p.input, ty::HEADING).selection_color(t.selection)
                 .key("palette-input")
                 .single_line()
                 .on_edit(|s: &mut App| &mut s.palette.as_mut().expect("palette open").input)
