@@ -121,7 +121,8 @@ pub fn view(s: &App, t: &Theme, w: f32) -> El {
                 .on_edit(|s: &mut App| &mut s.eq_browser.as_mut().expect("eq page").query)
                 .placeholder(tr("Search 5,000+ headphones and earphones measured by AutoEq"), t.text3)
                 .color(t.text)
-                .grow(1.0),
+                .grow(1.0)
+                .min_w(0.0),
         );
         page = page.child(field);
         match &b.index {

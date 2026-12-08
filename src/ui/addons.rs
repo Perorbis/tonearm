@@ -126,7 +126,8 @@ fn field(key: &str, edit: &TextEdit, placeholder: &str, t: &Theme, access: impl 
             .on_submit(move |s: &mut App, _| submit(s))
             .placeholder(placeholder, t.text3)
             .color(t.text)
-            .grow(1.0),
+            .grow(1.0)
+            .min_w(0.0),
     )
 }
 

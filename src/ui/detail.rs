@@ -349,7 +349,8 @@ fn find_field(s: &App, w: f32, t: &Theme) -> El {
                 .placeholder(tr("Search in Playlist"), t.text3)
                 .label(tr("Search in Playlist"))
                 .color(t.text)
-                .grow(1.0),
+                .grow(1.0)
+                .min_w(0.0),
         );
     if !s.playlist_find.text.is_empty() {
         field = field.child(widgets::icon_button("pl-find-clear", &icons::CLOSE, 12.0, t.text2, t, tr("Clear Search")).on_press(|s: &mut App| s.clear_playlist_find()));

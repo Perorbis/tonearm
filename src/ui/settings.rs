@@ -682,7 +682,8 @@ fn secret_field(key: &'static str, edit: &rune::TextEdit, placeholder: &str, t: 
             .on_submit(move |s: &mut App, _| submit(s))
             .placeholder(placeholder, t.text3)
             .color(t.text)
-            .grow(1.0),
+            .grow(1.0)
+            .min_w(0.0),
     )
 }
 
@@ -711,7 +712,8 @@ fn plain_field(key: &'static str, edit: &rune::TextEdit, placeholder: &str, t: &
             .on_submit(move |s: &mut App, _| submit(s))
             .placeholder(placeholder, t.text3)
             .color(t.text)
-            .grow(1.0),
+            .grow(1.0)
+            .min_w(0.0),
     )
 }
 

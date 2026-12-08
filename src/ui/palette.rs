@@ -62,7 +62,8 @@ pub fn view(s: &App, t: &Theme, win_w: f32) -> El {
                 })
                 .placeholder(tr("Go to a page, playlist, album, artist or song…"), t.text3)
                 .color(t.text)
-                .grow(1.0),
+                .grow(1.0)
+                .min_w(0.0),
         );
     let mut list = col().w_full().padding(6.0).gap(1.0);
     if items.is_empty() {

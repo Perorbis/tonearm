@@ -565,6 +565,13 @@ impl App {
                     let changed = st.output_rate != self.player.status.output_rate || st.resampling != self.player.status.resampling || st.device != self.player.status.device;
                     let duration = if st.duration > 0.0 { st.duration } else { self.player.status.duration };
                     self.player.status = crate::audio::Status { duration, ..st };
+                    // The bar went still if the song started before its sound did (the engine
+                    // said "not playing" then), or learnt its length late: it follows again.
+                    let a = self.player.anchor;
+                    if a.playing != st.playing || (a.dur - duration).abs() > 0.5 {
+                        self.restart_bars(position, duration, st.playing);
+                        self.quiet = false;
+                    }
                     if changed {
                         self.queue.revision += 1;
                         self.quiet = false;

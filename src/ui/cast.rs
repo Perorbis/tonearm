@@ -88,7 +88,8 @@ fn pairing(p: &crate::app::cast::Pairing, code: &rune::TextEdit, t: &Theme) -> E
                 .on_submit(|s: &mut App, tx: &mut rune::Tx| s.submit_pairing_code(tx))
                 .placeholder(if p.password { tr("Password") } else { tr("Code") }, t.text3)
                 .color(t.text)
-                .grow(1.0),
+                .grow(1.0)
+                .min_w(0.0),
         );
     let mut actions = row().w_full().gap(14.0).center_y().child(super::widgets::link("pair-cancel", tr("Cancel"), t).on_press(|s: &mut App| s.close_cast_picker()));
     if !p.password {

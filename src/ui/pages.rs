@@ -29,7 +29,8 @@ pub fn grid_dims(w: f32, min: f32) -> (usize, f32) {
 }
 
 pub fn page_header(title: &str, detail: Option<String>, actions: Option<El>, t: &Theme) -> El {
-    let mut left = col().gap(4.0).child(text(title.to_string()).font(ty::DISPLAY).color(t.text));
+    // A long title (a search for a whole sentence) ends in "…" rather than past the window.
+    let mut left = col().grow(1.0).min_w(0.0).gap(4.0).child(text(title.to_string()).font(ty::DISPLAY).color(t.text).max_lines(1));
     if let Some(d) = detail {
         left = left.child(text(d).font(ty::SMALL).color(t.text3));
     }
