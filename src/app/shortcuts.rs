@@ -30,6 +30,7 @@ pub const SHORTCUTS: &[Shortcut] = &[
     sc("shuffle", "Shuffle on / off", "mod+s"),
     sc("repeat", "Repeat", "mod+shift+r"),
     sc("favorite", "Add the song to Favorites", "mod+shift+h"),
+    sc("song-info", "Info about the song that plays", "mod+i"),
     sc("palette", "Quick navigation", "mod+k"),
     sc("search", "Search", "mod+f"),
     sc("now-playing", "Now Playing", "mod+l"),
@@ -193,6 +194,10 @@ impl App {
                     self.toast(msg);
                 }
             }
+            "song-info" => match self.dialog {
+                Some(super::dialogs::Dialog::SongInfo(_)) => self.close_dialog(),
+                _ => self.show_current_song_info(),
+            },
             "palette" => {
                 if self.palette.is_some() {
                     self.close_palette();

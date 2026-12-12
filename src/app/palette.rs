@@ -25,6 +25,8 @@ pub enum Action {
     NowPlaying,
     Queue,
     Lyrics,
+    SongInfo,
+    SaveQueue,
     Sleep(u32),
     SleepOff,
     AddServer,
@@ -71,7 +73,7 @@ pub(crate) const PAGES: [(Route, &str); 12] = [
     (Route::Licenses, "Open-source licenses"),
 ];
 
-pub(crate) const ACTIONS: [(Action, &str); 13] = [
+pub(crate) const ACTIONS: [(Action, &str); 15] = [
     (Action::PlayPause, "Play / Pause"),
     (Action::Next, "Next song"),
     (Action::Previous, "Previous song"),
@@ -79,6 +81,8 @@ pub(crate) const ACTIONS: [(Action, &str); 13] = [
     (Action::NowPlaying, "Now Playing"),
     (Action::Queue, "Show / hide the queue"),
     (Action::Lyrics, "Lyrics"),
+    (Action::SongInfo, "Info about the song that plays"),
+    (Action::SaveQueue, "Save the queue as a playlist"),
     (Action::Sleep(15), "Sleep timer: 15 minutes"),
     (Action::Sleep(30), "Sleep timer: 30 minutes"),
     (Action::Sleep(60), "Sleep timer: 1 hour"),
@@ -222,6 +226,8 @@ impl App {
                         self.load_lyrics(&id);
                     }
                 }
+                Action::SongInfo => self.show_current_song_info(),
+                Action::SaveQueue => self.save_queue_as_playlist(),
                 Action::Sleep(0) => self.set_sleep(Some(crate::config::SleepAt::EndOfSong)),
                 Action::Sleep(m) => self.set_sleep(Some(crate::config::SleepAt::Time(self.clock + m as f64 * 60.0))),
                 Action::SleepOff => self.set_sleep(None),

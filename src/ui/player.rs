@@ -502,9 +502,14 @@ pub fn queue_panel(s: &App, t: &Theme, chrome: rune::ChromeInsets) -> El {
     let items = s.queue.items();
     let under_caption = chrome.trailing > 0.0;
     let mut head = row().w_full().px(20.0).pt(if under_caption { 6.0 } else { 18.0 }).pb(10.0).justify_between().center_y().child(text(tr("Queue")).font(ty::TITLE).color(t.text));
-    if !s.queue.upcoming().is_empty() {
-        head = head.child(widgets::link("queue-clear", tr("Clear"), t).on_press(|s: &mut App| s.clear_queue()));
+    let mut links = row().gap(16.0).center_y();
+    if !items.is_empty() && s.client.is_some() {
+        links = links.child(widgets::link("queue-save", tr("Save as Playlist"), t).on_press(|s: &mut App| s.save_queue_as_playlist()));
     }
+    if !s.queue.upcoming().is_empty() {
+        links = links.child(widgets::link("queue-clear", tr("Clear"), t).on_press(|s: &mut App| s.clear_queue()));
+    }
+    head = head.child(links);
     let mut panel = col().key("queue-panel").w(QUEUE_W).h_full().fill(t.panel).border_sides([0.0, 0.0, 0.0, 1.0], t.line).transition(Transition::offset(40.0, 0.0).combined(Transition::opacity()));
     if under_caption {
         // The caption buttons' band: empty, and it moves the window like any titlebar.

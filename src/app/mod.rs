@@ -22,6 +22,7 @@ pub mod integrations;
 pub mod wave;
 pub mod updates;
 pub mod addons;
+pub mod dialogs;
 #[cfg(test)]
 mod tests;
 
@@ -339,6 +340,8 @@ pub struct App {
     pub folder_edit: Option<(String, TextEdit)>,
     /// The folder the playlist being created goes into.
     pub pending_folder: Option<String>,
+    /// What's open over the window: a song's details, or a question.
+    pub dialog: Option<dialogs::Dialog>,
     /// Albums and playlists kept on disk.
     pub offline: crate::offline::Offline,
     /// What was played here, and when.
@@ -540,6 +543,7 @@ impl App {
             integrations: integrations::Integrations::default(),
             folder_edit: None,
             pending_folder: None,
+            dialog: None,
             sleep: None,
             sleep_from: None,
             sleep_fading: false,

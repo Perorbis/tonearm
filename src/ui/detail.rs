@@ -421,7 +421,11 @@ pub fn playlist_menu(s: &mut App, id: &str, name: &str, anchor: impl Into<rune::
     let current = s.folder_of(id).map(|f| f.id.clone());
     menu = menu.submenu(tr("Move to Folder"), move_to_folder_menu(s, None, current.as_deref()));
     if editable {
-        menu = menu.separator().item(PopupItem::new("rename", tr("Rename…"))).item(PopupItem::new("delete", trf("Delete “{name}”", &[("name", &name)])));
+        menu = menu
+            .separator()
+            .item(PopupItem::new("dedupe", tr("Remove Duplicates")))
+            .item(PopupItem::new("rename", tr("Rename…")))
+            .item(PopupItem::new("delete", trf("Delete “{name}”…", &[("name", &name)])));
     }
     let id = id.to_string();
     let name = name.to_string();
@@ -444,7 +448,8 @@ pub fn playlist_menu(s: &mut App, id: &str, name: &str, anchor: impl Into<rune::
                 s.navigate(Route::Playlist(id.clone()));
             }
         }
-        Some("delete") => s.delete_playlist(&id),
+        Some("dedupe") => s.remove_duplicates(&id),
+        Some("delete") => s.ask_delete_playlist(&id, &name),
         Some("folder-new") => drop(s.new_folder(Some(&id), None)),
         Some("folder-none") => s.move_to_folder(&id, None),
         Some(other) => {

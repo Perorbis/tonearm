@@ -277,6 +277,11 @@ impl Client {
         self.call("getSong", &[("id", id.into())], "song")
     }
 
+    /// A song with its file path, last play and the tags lists leave out.
+    pub fn song_details(&self, id: &str) -> Result<SongDetails> {
+        self.call("getSong", &[("id", id.into())], "song")
+    }
+
     /// Songs like this one (or like this artist's), from the server's agents.
     pub fn similar_songs(&self, id: &str, count: u32) -> Result<Vec<Song>> {
         self.call_list("getSimilarSongs2", &[("id", id.into()), ("count", count.to_string())], "similarSongs2", "song")
