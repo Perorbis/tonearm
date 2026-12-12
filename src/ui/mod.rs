@@ -3,6 +3,7 @@
 pub mod addons;
 pub mod cast;
 pub mod detail;
+pub mod dialogs;
 pub mod downloads;
 pub mod equalizer;
 pub mod history;
@@ -603,6 +604,7 @@ fn main(s: &App, cx: &mut Cx<App>, t: &Theme) -> El {
         .child(player::player_bar(s, t, win_w))
         .child(cast::panel(s, t))
         .child(palette::view(s, t, win_w))
+        .child(dialogs::view(s, t, win_w, win_h))
         .child(drag_ghost(s, t))
 }
 
@@ -646,6 +648,8 @@ pub fn on_key(s: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {
         return true;
     }
     match &ev.key {
+        Key::Escape if s.dialog.is_some() => s.close_dialog(),
+        Key::Enter if matches!(s.dialog, Some(crate::app::dialogs::Dialog::Confirm(_))) => s.answer_dialog(0),
         Key::Escape if s.palette.is_some() => s.close_palette(),
         Key::Escape if s.cast_picker.open => s.close_cast_picker(),
         Key::Escape if s.now_playing => s.now_playing = false,

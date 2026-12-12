@@ -608,10 +608,29 @@ impl App {
         });
     }
 
+    /// Adds songs to a playlist, asking first when it has some of them already.
     pub fn add_to_playlist(&mut self, playlist: &str, songs: Vec<Song>) {
+        if songs.is_empty() {
+            return;
+        }
         let name = self.playlists.ready().and_then(|l| l.iter().find(|p| p.id == playlist)).map(|p| p.name.clone()).unwrap_or_default();
-        let n = songs.len();
-        let ids: Vec<String> = songs.into_iter().map(|s| s.id).collect();
+        let ids: Vec<String> = songs.iter().map(|s| s.id.clone()).collect();
+        let (id, key) = (playlist.to_string(), playlist.to_string());
+        // What the playlist holds now, from the server: the page here may be old or not loaded.
+        self.fetch(move |c| c.playlist(&id), move |s, r| {
+            let have: Vec<String> = r.map(|p| p.songs.into_iter().map(|x| x.id).collect()).unwrap_or_default();
+            let (fresh, dupes) = super::dialogs::split_new(&have, &ids);
+            if dupes == 0 {
+                s.add_ids_to_playlist(&key, name, ids);
+            } else {
+                s.ask_about_duplicates(&key, &name, &songs, fresh);
+            }
+        });
+    }
+
+    /// Adds without asking.
+    pub fn add_ids_to_playlist(&mut self, playlist: &str, name: String, ids: Vec<String>) {
+        let n = ids.len();
         let id = playlist.to_string();
         self.fetch(move |c| c.add_to_playlist(&id, &ids), move |s, r| match r {
             Ok(()) => {
@@ -626,7 +645,7 @@ impl App {
     }
 
     pub fn new_playlist(&mut self, songs: Vec<Song>) {
-        let base = "New Playlist";
+        let base = tr("New Playlist");
         let taken: Vec<String> = self.playlists.ready().map(|l| l.iter().map(|p| p.name.clone()).collect()).unwrap_or_default();
         let name = (1..).map(|i| if i == 1 { base.to_string() } else { format!("{base} {i}") }).find(|n| !taken.contains(n)).unwrap_or_default();
         let ids: Vec<String> = songs.into_iter().map(|s| s.id).collect();
@@ -686,6 +705,38 @@ impl App {
             }
             Err(e) => s.toast(trf("Couldn't delete the playlist: {e}", &[("e", &e)])),
         });
+    }
+
+    /// Takes out every song that's in the playlist more than once, keeping its first place.
+    pub fn remove_duplicates(&mut self, playlist: &str) {
+        let (id, key) = (playlist.to_string(), playlist.to_string());
+        self.fetch(
+            move |c| {
+                let ids: Vec<String> = c.playlist(&id)?.songs.into_iter().map(|s| s.id).collect();
+                let twice = super::dialogs::duplicate_indexes(&ids);
+                if !twice.is_empty() {
+                    c.remove_from_playlist(&id, &twice)?;
+                }
+                Ok(twice.len())
+            },
+            move |s, r| match r {
+                Ok(0) => s.toast(tr("No song is in this playlist twice")),
+                Ok(n) => {
+                    s.toast(if n == 1 { tr("Removed 1 duplicate").to_string() } else { trf("Removed {n} duplicates", &[("n", &n)]) });
+                    s.load_playlists();
+                    s.load_playlist(&key, true);
+                }
+                Err(e) => s.toast(trf("Couldn't remove the duplicates: {e}", &[("e", &e)])),
+            },
+        );
+    }
+
+    /// A playlist of what's in the queue, in its order, opened to be named.
+    pub fn save_queue_as_playlist(&mut self) {
+        let songs: Vec<Song> = self.queue.items().iter().map(|i| i.song.clone()).collect();
+        if !songs.is_empty() {
+            self.new_playlist(songs);
+        }
     }
 
     pub fn remove_from_playlist(&mut self, playlist: &str, index: usize) {

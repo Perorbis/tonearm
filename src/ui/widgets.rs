@@ -544,7 +544,8 @@ pub fn song_menu(s: &mut App, song: &Song, ctx: &RowCtx, anchor: impl Into<rune:
         .item(PopupItem::new("star", if starred { tr("Remove from Favorites") } else { tr("Add to Favorites") }))
         .submenu(tr("Rating"), stars)
         .separator()
-        .item(PopupItem::new("share", tr("Copy Share Link")));
+        .item(PopupItem::new("share", tr("Copy Share Link")))
+        .item(PopupItem::new("info", tr("Song Info")));
     if let ListRef::Playlist(p) = &ctx.list
         && s.playlist_editable(p)
     {
@@ -573,6 +574,7 @@ pub fn song_menu(s: &mut App, song: &Song, ctx: &RowCtx, anchor: impl Into<rune:
             "pl-new" => s.new_playlist(vec![song.clone()]),
             "star" => s.toggle_star(StarKind::Song, &song.id, starred),
             "share" => s.share(&song.id, &song.title),
+            "info" => s.show_song_info(song.clone()),
             "remove-pl" => {
                 if let ListRef::Playlist(p) = &ctx.list {
                     // The row's place in the view; the server counts in the playlist's own order.

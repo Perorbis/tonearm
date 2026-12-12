@@ -155,6 +155,21 @@ pub fn date_label(day: i64) -> String {
     trf("{d} {month} {y}", &[("d", &d), ("month", &month), ("y", &y)])
 }
 
+/// The date an ISO 8601 time starts with ("2024-05-03T18:20:11Z") as "3 May 2024", as written:
+/// the day isn't moved to local time.
+pub fn iso_date_label(iso: &str) -> Option<String> {
+    let mut parts = iso.get(..10)?.split('-').map(|p| p.parse::<i64>().ok());
+    let (y, m, d) = (parts.next()??, parts.next()??, parts.next()??);
+    if !(1..=12).contains(&m) || !(1..=31).contains(&d) || y < 1 {
+        return None;
+    }
+    let months = [
+        tr("January"), tr("February"), tr("March"), tr("April"), tr("May"), tr("June"),
+        tr("July"), tr("August"), tr("September"), tr("October"), tr("November"), tr("December"),
+    ];
+    Some(trf("{d} {month} {y}", &[("d", &d), ("month", &months[(m - 1) as usize]), ("y", &y)]))
+}
+
 /// "November 2026", for a day count since 1970-01-01.
 pub fn month_label(day: i64) -> String {
     let (y, m, _) = civil(day);

@@ -87,6 +87,22 @@ impl Song {
     }
 }
 
+/// A song with what only its own page says: lists leave these out to stay small.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct SongDetails {
+    #[serde(flatten)]
+    pub song: Song,
+    /// Where the file is in the library, as the server reports it.
+    pub path: String,
+    /// When it was last played (ISO 8601).
+    pub played: String,
+    pub bpm: u32,
+    pub comment: String,
+    pub display_album_artist: String,
+    pub display_composer: String,
+}
+
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Album {

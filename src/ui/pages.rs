@@ -318,7 +318,7 @@ pub fn list_header(w: f32, show_album: bool, t: &Theme) -> El {
 
 pub fn songs(s: &App, t: &Theme, w: f32) -> El {
     let inner = w - PAGE_PAD * 2.0;
-    let shuffle = widgets::pill("songs-shuffle", "Shuffle all", Some(&icons::SHUFFLE), true, t).on_press(|s: &mut App| {
+    let shuffle = widgets::pill("songs-shuffle", tr("Shuffle all"), Some(&icons::SHUFFLE), true, t).on_press(|s: &mut App| {
         s.fetch(|c| c.random_songs(200, None), |s, r| match r {
             Ok(songs) => s.play_songs(songs, 0, tr("Shuffle all"), false),
             Err(e) => s.toast(e),

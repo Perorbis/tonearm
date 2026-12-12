@@ -69,8 +69,8 @@ Electron.
 - **Search** across artists, albums, playlists (by name) and songs as you type.
 - **Queue:** add to the front or end of the queue (from a song's hover buttons or menu), play a
   song from the button over its cover or number, remove, clear, shuffle (and back to the original order),
-  repeat all and one. The queue and position sync with the server, so you can resume on another
-  device (and Tonearm resumes yours at launch).
+  repeat all and one, and save what's in it as a playlist. The queue and position sync with the
+  server, so you can resume on another device (and Tonearm resumes yours at launch).
 - **Radio from any song or artist:** the server's similar songs, topped up from the artist and
   the genre, and extended automatically as it plays.
 - **Playlist folders:** sort playlists into folders in the sidebar, and folders into folders:
@@ -91,8 +91,13 @@ Electron.
   each visit and stay read-only, as do other people's playlists.
 - **Listening history:** every song played past its halfway mark (or four minutes) is kept on
   this computer, by day, on the History page; pause or clear it there or in Settings.
+- **Song info:** a song's menu → Song Info (<kbd>⌘/Ctrl</kbd>+<kbd>I</kbd> for the one that
+  plays) says its format, bit rate, size and ReplayGain, how often and when it was last played,
+  when it joined the library and where its file is.
 - **Library management:** favorite songs, albums and artists; rate songs, albums and artists 1–5 stars; create,
-  rename and delete playlists and add or remove songs; sort a playlist's view (title, artist,
+  rename and delete playlists (deleting asks first) and add or remove songs; a song a playlist
+  already has isn't added twice unless you say so, and a playlist's menu removes the songs that
+  are in it twice; sort a playlist's view (title, artist,
   album, duration, year, recently added, most played, rating) or reverse it, without changing the
   playlist; ask the server to rescan.
 - **Statistics:** what you've played on this computer, over all the time you've used Tonearm
@@ -144,7 +149,7 @@ Keys (all of them can be changed in Settings → Keyboard shortcuts): <kbd>Space
 <kbd>←</kbd>/<kbd>→</kbd> seek 10 s, <kbd>⌘/Ctrl</kbd>+<kbd>↑</kbd>/<kbd>↓</kbd> volume,
 <kbd>⌘/Ctrl</kbd>+<kbd>F</kbd> search, <kbd>⌘/Ctrl</kbd>+<kbd>K</kbd> quick navigation, <kbd>⌘/Ctrl</kbd>+<kbd>L</kbd> Now Playing,
 <kbd>⌘/Ctrl</kbd>+<kbd>[</kbd>/<kbd>]</kbd> back/forward, <kbd>⌘/Ctrl</kbd>+<kbd>R</kbd> refresh,
-<kbd>⌘/Ctrl</kbd>+<kbd>Y</kbd> history, <kbd>⌘/Ctrl</kbd>+<kbd>U</kbd> queue, <kbd>⌘/Ctrl</kbd>+<kbd>S</kbd> shuffle,
+<kbd>⌘/Ctrl</kbd>+<kbd>Y</kbd> history, <kbd>⌘/Ctrl</kbd>+<kbd>I</kbd> song info, <kbd>⌘/Ctrl</kbd>+<kbd>U</kbd> queue, <kbd>⌘/Ctrl</kbd>+<kbd>S</kbd> shuffle,
 <kbd>⌘/Ctrl</kbd>+<kbd>,</kbd> settings. Double-click a song to play it with the list around it;
 right-click anything for more.
 
@@ -199,6 +204,7 @@ For development, `cargo run` opens the window on macOS, Windows or Linux.
 | Metered-connection detection (Network.framework, Windows connection cost) | `src/network.rs` |
 | Offline downloads | `src/offline.rs`, `src/app/downloads.rs` |
 | Quick navigation, sleep timer, drag and drop, EQ presets | `src/app/palette.rs`, `sleep.rs`, `drag.rs`, `eq.rs` |
+| Song info and the questions asked first (deleting a playlist, adding a song twice) | `src/app/dialogs.rs`, `src/ui/dialogs.rs` |
 | Casting: discovery (mDNS, SSDP), Chromecast (Cast v2), UPnP AVTransport | `src/cast/`, `src/app/cast.rs` |
 | AirPlay output (RAOP: RTSP, RTP, uncompressed ALAC, timing and resends) | `src/audio/raop.rs` |
 | Listening history, keyboard shortcuts | `src/history.rs`, `src/app/shortcuts.rs` |
