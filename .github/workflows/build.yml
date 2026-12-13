@@ -5,6 +5,10 @@ name: build
 # and publishing a release, the only job with secrets. Unset, they run on GitHub's runners. The
 # macOS build needs a Mac: MACOS_RUNNER names a self-hosted one, unset it is GitHub's macos-15.
 # The Linux jobs run in a container, so they need nothing installed on the runner but Docker.
+#
+# A pull request from a fork runs code nobody here has reviewed, so it always runs on GitHub's
+# runners and never on the Perorbis ones. Only branches of this repository use CI_RUNNER and
+# MACOS_RUNNER.
 
 on:
   push:
@@ -20,7 +24,7 @@ defaults:
 
 jobs:
   test:
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-24.04' }}
+    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && 'ubuntu-24.04' || vars.CI_RUNNER || 'ubuntu-24.04' }}
     container: rust:1-bookworm
     steps:
       - uses: actions/checkout@v4
@@ -35,7 +39,7 @@ jobs:
           python3 packaging/licenses.py --check
 
   macos:
-    runs-on: ${{ vars.MACOS_RUNNER || 'macos-15' }}
+    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && 'macos-15' || vars.MACOS_RUNNER || 'macos-15' }}
     steps:
       - uses: actions/checkout@v4
       - uses: Swatinem/rust-cache@v2
@@ -48,7 +52,7 @@ jobs:
   # Cross-compiled on Linux (packaging/windows-cross.sh); packaging/windows-package.ps1 builds
   # the same on a Windows machine.
   windows:
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-24.04' }}
+    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && 'ubuntu-24.04' || vars.CI_RUNNER || 'ubuntu-24.04' }}
     container: rust:1-bookworm
     env:
       CARGO_XWIN_VERSION: v0.23.1

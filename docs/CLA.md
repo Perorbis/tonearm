@@ -1,7 +1,5 @@
 # Tonearm Contributor Agreement
 
-> **Draft, version 1.** To be reviewed by a lawyer before the repository goes public.
-
 This agreement is between you ("You") and Perorbis GmbH, Austria ("Perorbis"), which
 maintains Tonearm. It applies to every contribution You submit to Tonearm in any of its
 repositories: code, documentation, translations, images and anything else ("Contribution").
