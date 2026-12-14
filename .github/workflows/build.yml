@@ -48,6 +48,8 @@ jobs:
         with:
           name: Tonearm-macos
           path: target/macos/*.zip
+          # Releases keep their downloads as release assets; CI builds only need a short life.
+          retention-days: 3
 
   # Cross-compiled on Linux (packaging/windows-cross.sh); packaging/windows-package.ps1 builds
   # the same on a Windows machine.
@@ -84,6 +86,7 @@ jobs:
           path: |
             target/windows/*.zip
             target/windows/Tonearm-*.exe
+          retention-days: 3
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
