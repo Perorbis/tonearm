@@ -4,6 +4,8 @@ name: build
 # for the tests and the Windows build, cross-compiled; BUILD_RUNNER (perorbis-build) for signing
 # and publishing a release, the only job with secrets. Unset, they run on GitHub's runners. The
 # macOS build needs a Mac: MACOS_RUNNER names a self-hosted one, unset it is GitHub's macos-15.
+# It runs only for release tags (v*) and manual workflow_dispatch runs so pull requests and main
+# stay on the Linux runners.
 # The Linux jobs run in a container, so they need nothing installed on the runner but Docker.
 #
 # A pull request from a fork runs code nobody here has reviewed, so it always runs on GitHub's
@@ -39,6 +41,7 @@ jobs:
           python3 packaging/licenses.py --check
 
   macos:
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && 'macos-15' || vars.MACOS_RUNNER || 'macos-15' }}
     steps:
       - uses: actions/checkout@v4
@@ -78,7 +81,8 @@ jobs:
         with:
           key: windows
       - run: packaging/windows-cross.sh
-      - uses: actions/upload-artifact@v4
+      - if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
         with:
           name: Tonearm-windows
           path: |
